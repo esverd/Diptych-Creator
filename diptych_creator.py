@@ -316,8 +316,12 @@ def create_diptych(
         is_landscape,
     )
     if not img1 or not img2:
-        print("Skipping diptych due to image processing error.")
-        return
+        failed_images = []
+        if not img1:
+            failed_images.append(image_data1['path'])
+        if not img2:
+            failed_images.append(image_data2['path'])
+        raise RuntimeError(f"Failed to process image(s): {', '.join(failed_images)}")
     canvas = create_diptych_canvas(img1, img2, final_dims, gap_px, outer_border_px, border_color)
     # Save with the specified DPI and optional EXIF from the first image
     exif_bytes = None

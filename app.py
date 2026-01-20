@@ -15,6 +15,8 @@ from PIL import Image, ExifTags
 import uuid
 import random
 import colorsys
+import tempfile
+import time
 
 # Configure Flask to look in the `review_app` folder for templates and static assets.
 app = Flask(__name__, template_folder='review_app/templates', static_folder='review_app/static')
@@ -67,9 +69,10 @@ upload_times_lock = threading.Lock()
 # unlimited disk space.  Default: 8 hours.
 MAX_FILE_AGE_SECONDS = 8 * 3600
 
+PREVIEW_JOB_MAX_AGE_SECONDS = 5 * 60  # 5 minutes
+
 def cleanup_task():
-    """Background cleanup thread that deletes old uploads and thumbnails."""
-    import time
+    """Background cleanup thread that deletes old uploads, thumbnails, and preview jobs."""
     while True:
         try:
             now = time.time()
@@ -86,6 +89,14 @@ def cleanup_task():
                                     UPLOAD_TIMES.pop(fname, None)
                     except Exception:
                         pass
+            # Clean up old preview jobs
+            with preview_lock:
+                expired_jobs = [
+                    job_id for job_id, job in preview_jobs.items()
+                    if now - job.get('created_at', 0) > PREVIEW_JOB_MAX_AGE_SECONDS
+                ]
+                for job_id in expired_jobs:
+                    del preview_jobs[job_id]
         except Exception:
             pass
         # Sleep for 10 minutes between cleanups
@@ -97,11 +108,23 @@ def create_single_thumbnail(full_path):
     try:
         filename = os.path.basename(full_path)
         thumb_path = os.path.join(THUMB_CACHE_DIR, filename)
-        if not os.path.exists(thumb_path):
-            with Image.open(full_path) as img:
-                img = diptych_creator.apply_exif_orientation(img)
-                img.thumbnail((300, 300))
-                img.save(thumb_path, "JPEG", quality=85)
+        if os.path.exists(thumb_path):
+            return
+        # Use atomic file creation to avoid TOCTOU race condition
+        with Image.open(full_path) as img:
+            img = diptych_creator.apply_exif_orientation(img)
+            img.thumbnail((300, 300))
+            # Write to temp file first, then atomically rename
+            fd, temp_path = tempfile.mkstemp(suffix='.jpg', dir=THUMB_CACHE_DIR)
+            try:
+                os.close(fd)
+                img.save(temp_path, "JPEG", quality=85)
+                os.replace(temp_path, thumb_path)
+            except Exception:
+                # Clean up temp file on failure
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+                raise
     except Exception as e:
         print(f"Could not create thumbnail for {os.path.basename(full_path)}: {e}")
 
@@ -139,13 +162,6 @@ def _generate_preview_job(job_id: str, diptych_data: dict) -> None:
         preview_dpi = min(int(config.get('dpi', 72)), 150)
         final_dims, processing_dims, outer_border_px, effective_gap = diptych_creator.calculate_diptych_dimensions(config, preview_dpi)
         border_color = config.get('border_color', 'white')
-        inner_w = final_dims[0] - 2 * outer_border_px
-        inner_h = final_dims[1] - 2 * outer_border_px
-        effective_gap = config.get('gap', 0)
-        if config.get('orientation') == 'portrait':
-            processing_dims = (inner_w, inner_h - effective_gap)
-        else:
-            processing_dims = (inner_w - effective_gap, inner_h)
 
         img1 = img2 = None
         is_landscape = config.get('orientation') != 'portrait'
@@ -368,7 +384,7 @@ def request_preview():
         return "Invalid preview request", 400
     job_id = uuid.uuid4().hex
     with preview_lock:
-        preview_jobs[job_id] = {'status': 'pending', 'data': None, 'error': None}
+        preview_jobs[job_id] = {'status': 'pending', 'data': None, 'error': None, 'created_at': time.time()}
     executor.submit(_generate_preview_job, job_id, diptych)
     return jsonify({'job_id': job_id})
 
@@ -413,13 +429,6 @@ def get_wysiwyg_preview():
         preview_dpi = min(int(config.get('dpi', 72)), 150)
         final_dims, processing_dims, outer_border_px, effective_gap = diptych_creator.calculate_diptych_dimensions(config, preview_dpi)
         border_color = config.get('border_color', 'white')
-        inner_w = final_dims[0] - 2 * outer_border_px
-        inner_h = final_dims[1] - 2 * outer_border_px
-        effective_gap = config.get('gap', 0)
-        if config.get('orientation') == 'portrait':
-            processing_dims = (inner_w, inner_h - effective_gap)
-        else:
-            processing_dims = (inner_w - effective_gap, inner_h)
         # Process each image with optional crop focus.  Crop focus may be
         # provided by the client to control which part of the image is kept
         # during cropping.  If absent, center cropping is used.
@@ -521,6 +530,12 @@ def generate_diptychs():
             for idx, job in enumerate(diptych_jobs):
                 pair = job.get('pair', [])
                 config = job.get('config', {})
+                # Validate that we have exactly 2 images
+                if len(pair) != 2 or not pair[0] or not pair[1]:
+                    print(f"Skipping job {idx}: both images required")
+                    with progress_lock:
+                        progress_data["processed"] += 1
+                    continue
                 # Compute final canvas dimensions and offsets
                 final_dims, _, outer_border_px, gap_px = diptych_creator.calculate_diptych_dimensions(config, config.get('dpi', 72))
                 # Resolve file paths safely
@@ -575,22 +590,37 @@ def finalize_download():
     with progress_lock:
         if not progress_data.get("final_paths"):
             return jsonify({"error": "No files to download"}), 400
-        if progress_data["should_zip"]:
-            zip_path = os.path.join(progress_data["output_dir"], "diptych_results.zip")
-            with zipfile.ZipFile(zip_path, 'w') as zipf:
-                for file_path in progress_data["final_paths"]:
-                    if os.path.exists(file_path):
-                        zipf.write(file_path, os.path.basename(file_path))
-            return jsonify({"download_path": zip_path, "is_zip": True})
-        else:
-            return jsonify({"download_paths": progress_data["final_paths"], "is_zip": False})
+        # Make defensive copies to avoid race conditions
+        final_paths = list(progress_data["final_paths"])
+        output_dir = progress_data["output_dir"]
+        should_zip = progress_data["should_zip"]
+    # Process outside lock using copies
+    if should_zip:
+        zip_path = os.path.join(output_dir, "diptych_results.zip")
+        with zipfile.ZipFile(zip_path, 'w') as zipf:
+            for file_path in final_paths:
+                if os.path.exists(file_path):
+                    zipf.write(file_path, os.path.basename(file_path))
+        return jsonify({"download_path": zip_path, "is_zip": True})
+    else:
+        return jsonify({"download_paths": final_paths, "is_zip": False})
 
 @app.route('/download_file')
 def download_file():
     path = request.args.get('path')
-    if path and os.path.abspath(path).startswith(os.path.abspath(OUTPUT_DIR_BASE)):
-        if os.path.exists(path):
-            return send_file(path, as_attachment=True)
+    if not path:
+        return "File not found or access denied", 404
+    abs_path = os.path.abspath(path)
+    # Validate path is within OUTPUT_DIR_BASE
+    if not abs_path.startswith(os.path.abspath(OUTPUT_DIR_BASE)):
+        return "File not found or access denied", 404
+    # Additionally validate path is within current session's output directory
+    with progress_lock:
+        session_output_dir = progress_data.get("output_dir")
+    if session_output_dir and not abs_path.startswith(os.path.abspath(session_output_dir)):
+        return "File not found or access denied", 404
+    if os.path.exists(abs_path):
+        return send_file(abs_path, as_attachment=True)
     return "File not found or access denied", 404
 
 # Start the background cleanup thread after all helper functions and

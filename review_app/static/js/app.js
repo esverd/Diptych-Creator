@@ -13,6 +13,8 @@ const DiptychApp = (() => {
         usedSortable: null,
         // Sortable instance for the diptych tray so pairs can be reordered
         traySortable: null,
+        // Track current preview blob URL for cleanup
+        currentPreviewUrl: null,
     };
     const PREVIEW_DEBOUNCE_DELAY = 300;
 
@@ -285,6 +287,7 @@ const DiptychApp = (() => {
             customWidthInput.focus();
         }
         handleConfigChange();
+    }
 
     function saveSettings() {
         try {
@@ -297,7 +300,8 @@ const DiptychApp = (() => {
                 orientation: activeDiptych.config.orientation,
                 border: parseInt(borderSizeSlider.value, 10),
                 outerBorder: parseInt(outerBorderSizeSlider.value, 10),
-                dpi: outputDpiSelect.value
+                dpi: outputDpiSelect.value,
+                zip: zipToggle.checked
             };
             localStorage.setItem('diptychSettings', JSON.stringify(settings));
         } catch (err) {
@@ -316,6 +320,7 @@ const DiptychApp = (() => {
             if (settings.dpi) outputDpiSelect.value = settings.dpi;
             if (settings.border !== undefined) borderSizeSlider.value = settings.border;
             if (settings.outerBorder !== undefined) outerBorderSizeSlider.value = settings.outerBorder;
+            if (settings.zip !== undefined) zipToggle.checked = settings.zip;
             const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
             if (activeDiptych && settings.orientation) {
                 activeDiptych.config.orientation = settings.orientation;
@@ -333,8 +338,14 @@ const DiptychApp = (() => {
         const config = activeDiptych.config;
         const selectedSize = outputSizeSelect.value;
         if (selectedSize === 'custom') {
-            config.width = parseFloat(customWidthInput.value) || 10;
-            config.height = parseFloat(customHeightInput.value) || 8;
+            // Clamp custom dimensions to range [1, 60] inches
+            let width = parseFloat(customWidthInput.value) || 10;
+            let height = parseFloat(customHeightInput.value) || 8;
+            config.width = Math.max(1, Math.min(60, width));
+            config.height = Math.max(1, Math.min(60, height));
+            // Update inputs if values were clamped
+            if (config.width !== width) customWidthInput.value = config.width;
+            if (config.height !== height) customHeightInput.value = config.height;
         } else {
             [config.width, config.height] = selectedSize.split('x').map(parseFloat);
         }
@@ -396,19 +407,19 @@ const DiptychApp = (() => {
         }
     }
 
-    // Remove an image path from all diptychs. Used when dragging an image
+    // Remove an image path from the active diptych. Used when dragging an image
     // to a new slot so it acts like a move instead of a copy.
     function removeImageFromDiptychs(path) {
-        appState.diptychs.forEach((d, i) => {
-            if (d.image1 && d.image1.path === path) {
-                d.image1 = null;
-                if (i === appState.activeDiptychIndex) updateActiveTrayPreview();
-            }
-            if (d.image2 && d.image2.path === path) {
-                d.image2 = null;
-                if (i === appState.activeDiptychIndex) updateActiveTrayPreview();
-            }
-        });
+        const d = appState.diptychs[appState.activeDiptychIndex];
+        if (!d) return;
+        if (d.image1 && d.image1.path === path) {
+            d.image1 = null;
+            updateActiveTrayPreview();
+        }
+        if (d.image2 && d.image2.path === path) {
+            d.image2 = null;
+            updateActiveTrayPreview();
+        }
     }
 
     function handleTrayClick(e) {
@@ -448,7 +459,18 @@ const DiptychApp = (() => {
             imgEl.alt = baseName;
             imgEl.src = `/thumbnail/${encodeURIComponent(imgData.path)}`;
             imgEl.onload = () => { imgEl.classList.add('loaded'); thumbContainer.classList.remove('thumbnail-loading'); };
-            imgEl.onerror = () => setTimeout(() => { imgEl.src = `/thumbnail/${encodeURIComponent(imgData.path)}?t=${Date.now()}` }, 1000);
+            let retryCount = 0;
+            const maxRetries = 5;
+            imgEl.onerror = () => {
+                if (retryCount < maxRetries) {
+                    const delay = Math.min(1000 * Math.pow(2, retryCount), 16000);
+                    retryCount++;
+                    setTimeout(() => { imgEl.src = `/thumbnail/${encodeURIComponent(imgData.path)}?t=${Date.now()}` }, delay);
+                } else {
+                    thumbContainer.classList.remove('thumbnail-loading');
+                    thumbContainer.classList.add('thumbnail-error');
+                }
+            };
             const filenameDiv = document.createElement('div');
             filenameDiv.className = 'filename';
             filenameDiv.textContent = imgData.path;
@@ -662,12 +684,21 @@ const DiptychApp = (() => {
                 throw new Error(`Preview failed: ${response.statusText}`);
             }
             const blob = await response.blob();
+            // Revoke previous preview URL to prevent memory leak
+            if (appState.currentPreviewUrl) {
+                URL.revokeObjectURL(appState.currentPreviewUrl);
+            }
             const imageUrl = URL.createObjectURL(blob);
+            appState.currentPreviewUrl = imageUrl;
             previewImage.onload = () => {
                 previewImage.classList.remove('hidden');
                 mainCanvas.classList.remove('preview-loading');
                 hideLowResPreview();
-                URL.revokeObjectURL(imageUrl);
+                // Only revoke if this is still the current preview
+                if (appState.currentPreviewUrl === imageUrl) {
+                    URL.revokeObjectURL(imageUrl);
+                    appState.currentPreviewUrl = null;
+                }
             };
             previewImage.src = imageUrl;
         } catch (error) {
