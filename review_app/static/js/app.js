@@ -15,11 +15,17 @@ const DiptychApp = (() => {
         traySortable: null,
         // Track current preview blob URL for cleanup
         currentPreviewUrl: null,
+        // Debounce timer for tray preview updates
+        trayPreviewDebounceTimer: null,
     };
     const PREVIEW_DEBOUNCE_DELAY = 300;
 
     function pxToMm(px, dpi) {
         return Math.round((px / dpi) * 25.4);
+    }
+
+    function mmToPx(mm, dpi) {
+        return Math.round((mm * dpi) / 25.4);
     }
 
     // --- ELEMENT SELECTORS ---
@@ -40,6 +46,7 @@ const DiptychApp = (() => {
     const uploadMoreBtn = document.getElementById('upload-more-btn');
     const uploadLabel = document.getElementById('upload-label');
     const downloadBtn = document.getElementById('download-btn');
+    const downloadSelectedBtn = document.getElementById('download-selected-btn');
     const autoPairBtn = document.getElementById('auto-pair-btn');
     const groupingMethodSelect = document.getElementById('grouping-method');
     const mobileMenuBtn = document.getElementById('mobile-menu-btn');
@@ -66,6 +73,10 @@ const DiptychApp = (() => {
     // correspond to 0 (start), 0.5 (center) and 1 (end).
     const cropFocusHSelect = document.getElementById('crop-focus-h');
     const cropFocusVSelect = document.getElementById('crop-focus-v');
+    const applyToAllBtn = document.getElementById('apply-to-all-btn');
+    const focalPointOverlay = document.getElementById('focal-point-overlay');
+    const focalPointIndicator1 = document.getElementById('focal-point-indicator-1');
+    const focalPointIndicator2 = document.getElementById('focal-point-indicator-2');
     const hamburgerIcon = `<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="20"><line x1="3" x2="21" y1="12" y2="12"></line><line x1="3" x2="21" y1="6" y2="6"></line><line x1="3" x2="21" y1="18" y2="18"></line></svg>`;
     const closeIcon = `<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="20"><line x1="18" x2="6" y1="6" y2="18"></line><line x1="6" x2="18" y1="6" y2="18"></line></svg>`;
 
@@ -75,6 +86,7 @@ const DiptychApp = (() => {
         addNewDiptych();
         loadSavedSettings();
         initializeDragAndDrop();
+        initFocalPointDrag();
         updateMobileMenuIcon();
     }
 
@@ -82,7 +94,8 @@ const DiptychApp = (() => {
     function addEventListeners() {
         [selectImagesBtn, uploadMoreBtn, uploadLabel].forEach(el => el.addEventListener('click', () => fileUploader.click()));
         fileUploader.addEventListener('change', handleFileUpload);
-        downloadBtn.addEventListener('click', generateDiptychs);
+        downloadBtn.addEventListener('click', () => generateDiptychs(false));
+        if (downloadSelectedBtn) downloadSelectedBtn.addEventListener('click', () => generateDiptychs(true));
         autoPairBtn.addEventListener('click', autoPairImages);
         mobileMenuBtn.addEventListener('click', toggleMobilePanels);
         outputSizeSelect.addEventListener('change', handleOutputSizeChange);
@@ -95,6 +108,7 @@ const DiptychApp = (() => {
         borderColorInput.addEventListener('input', handleConfigChange);
         if (cropFocusHSelect) cropFocusHSelect.addEventListener('change', handleConfigChange);
         if (cropFocusVSelect) cropFocusVSelect.addEventListener('change', handleConfigChange);
+        if (applyToAllBtn) applyToAllBtn.addEventListener('click', applyConfigToAll);
         document.addEventListener('click', (e) => {
             if (e.target.closest('.btn-rotate')) handleRotate(e);
             if (e.target.closest('.btn-remove')) handleRemove(e);
@@ -205,14 +219,15 @@ const DiptychApp = (() => {
     }
 
     function addNewDiptych(andSwitch = true) {
-        let baseConfig = { fit_mode: 'fit', gap: 20, width: 6, height: 4, orientation: 'landscape', dpi: 300, outer_border: 20, border_color: '#ffffff', crop_focus: [0.5, 0.5] };
+        let baseConfig = { fit_mode: 'fit', gap_mm: 2, width: 6, height: 4, orientation: 'landscape', dpi: 300, outer_border_mm: 2, border_color: '#ffffff', crop_focus: [0.5, 0.5] };
         if (appState.diptychs.length > 0) {
             baseConfig = { ...appState.diptychs[appState.activeDiptychIndex].config };
         }
         const newDiptych = {
             image1: null,
             image2: null,
-            config: { ...baseConfig }
+            config: { ...baseConfig },
+            selected: true
         };
         appState.diptychs.push(newDiptych);
         if (andSwitch) appState.activeDiptychIndex = appState.diptychs.length - 1;
@@ -249,16 +264,17 @@ const DiptychApp = (() => {
         try {
             const baseConfig = appState.diptychs.length > 0
                 ? { ...appState.diptychs[appState.activeDiptychIndex].config }
-                : { fit_mode: 'fit', gap: 20, width: 6, height: 4, orientation: 'landscape', dpi: 300, outer_border: 20, border_color: '#ffffff' };
+                : { fit_mode: 'fit', gap_mm: 2, width: 6, height: 4, orientation: 'landscape', dpi: 300, outer_border_mm: 2, border_color: '#ffffff', crop_focus: [0.5, 0.5] };
             // Determine grouping method from the selector.  Defaults to chronological.
             const method = groupingMethodSelect ? groupingMethodSelect.value : 'chronological';
             const response = await fetch('/auto_group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method }) });
             if (!response.ok) throw new Error('Auto grouping failed');
             const data = await response.json();
             appState.diptychs = data.pairs.map(p => ({
-                image1: p[0] ? { path: p[0] } : null,
-                image2: p[1] ? { path: p[1] } : null,
-                config: { ...baseConfig }
+                image1: p[0] ? { path: p[0], rotation: 0, crop_focus: [0.5, 0.5] } : null,
+                image2: p[1] ? { path: p[1], rotation: 0, crop_focus: [0.5, 0.5] } : null,
+                config: { ...baseConfig },
+                selected: true
             }));
             if (appState.diptychs.length === 0) addNewDiptych();
             appState.activeDiptychIndex = 0;
@@ -298,8 +314,8 @@ const DiptychApp = (() => {
                 customWidth: customWidthInput.value,
                 customHeight: customHeightInput.value,
                 orientation: activeDiptych.config.orientation,
-                border: parseInt(borderSizeSlider.value, 10),
-                outerBorder: parseInt(outerBorderSizeSlider.value, 10),
+                gap_mm: activeDiptych.config.gap_mm,
+                outer_border_mm: activeDiptych.config.outer_border_mm,
                 dpi: outputDpiSelect.value,
                 zip: zipToggle.checked
             };
@@ -318,18 +334,40 @@ const DiptychApp = (() => {
             if (settings.customWidth) customWidthInput.value = settings.customWidth;
             if (settings.customHeight) customHeightInput.value = settings.customHeight;
             if (settings.dpi) outputDpiSelect.value = settings.dpi;
-            if (settings.border !== undefined) borderSizeSlider.value = settings.border;
-            if (settings.outerBorder !== undefined) outerBorderSizeSlider.value = settings.outerBorder;
             if (settings.zip !== undefined) zipToggle.checked = settings.zip;
+            // Show custom dimension container if custom size was saved
+            if (settings.outputSize === 'custom') {
+                customDimContainer.classList.remove('hidden');
+            }
             const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
-            if (activeDiptych && settings.orientation) {
-                activeDiptych.config.orientation = settings.orientation;
+            if (activeDiptych) {
+                if (settings.orientation) {
+                    activeDiptych.config.orientation = settings.orientation;
+                }
+                // Load mm values if present, otherwise migrate from old pixel values
+                if (settings.gap_mm !== undefined) {
+                    activeDiptych.config.gap_mm = settings.gap_mm;
+                    borderSizeSlider.value = settings.gap_mm;
+                } else if (settings.border !== undefined) {
+                    // Migrate old pixel value to mm (assume 300 DPI for old settings)
+                    const migratedGapMm = pxToMm(settings.border, 300);
+                    activeDiptych.config.gap_mm = migratedGapMm;
+                    borderSizeSlider.value = migratedGapMm;
+                }
+                if (settings.outer_border_mm !== undefined) {
+                    activeDiptych.config.outer_border_mm = settings.outer_border_mm;
+                    outerBorderSizeSlider.value = settings.outer_border_mm;
+                } else if (settings.outerBorder !== undefined) {
+                    // Migrate old pixel value to mm (assume 300 DPI for old settings)
+                    const migratedBorderMm = pxToMm(settings.outerBorder, 300);
+                    activeDiptych.config.outer_border_mm = migratedBorderMm;
+                    outerBorderSizeSlider.value = migratedBorderMm;
+                }
             }
             handleConfigChange();
         } catch (err) {
             console.warn('Failed to load settings', err);
         }
-
     }
 
     function handleConfigChange() {
@@ -351,10 +389,10 @@ const DiptychApp = (() => {
         }
         config.dpi = parseInt(outputDpiSelect.value, 10);
         config.fit_mode = imageFittingSelect.value;
-        config.gap = parseInt(borderSizeSlider.value, 10);
-        borderSizeValue.textContent = `${pxToMm(config.gap, config.dpi)} mm`;
-        config.outer_border = parseInt(outerBorderSizeSlider.value, 10);
-        outerBorderSizeValue.textContent = `${pxToMm(config.outer_border, config.dpi)} mm`;
+        config.gap_mm = parseFloat(borderSizeSlider.value);
+        borderSizeValue.textContent = `${config.gap_mm} mm`;
+        config.outer_border_mm = parseFloat(outerBorderSizeSlider.value);
+        outerBorderSizeValue.textContent = `${config.outer_border_mm} mm`;
         config.border_color = borderColorInput.value;
         // Update crop focus from selectors if present
         if (cropFocusHSelect && cropFocusVSelect) {
@@ -369,7 +407,7 @@ const DiptychApp = (() => {
         mainCanvas.style.backgroundColor = config.border_color;
         // Update UI elements that depend on config changes
         renderActiveDiptychUI();
-        updateActiveTrayPreview();
+        requestTrayPreviewRefresh();
         requestPreviewRefresh();
         saveSettings();
     }
@@ -379,9 +417,19 @@ const DiptychApp = (() => {
         if (!activeDiptych) return;
         activeDiptych.config.orientation = activeDiptych.config.orientation === 'landscape' ? 'portrait' : 'landscape';
         renderActiveDiptychUI();
-        updateActiveTrayPreview();
+        requestTrayPreviewRefresh();
         requestPreviewRefresh();
         saveSettings();
+    }
+
+    function applyConfigToAll() {
+        const activeConfig = { ...appState.diptychs[appState.activeDiptychIndex].config };
+        appState.diptychs.forEach((d, i) => {
+            if (i !== appState.activeDiptychIndex) {
+                d.config = { ...activeConfig };
+            }
+        });
+        renderDiptychTray();
     }
 
     function handleRotate(e) {
@@ -390,7 +438,7 @@ const DiptychApp = (() => {
         const imageKey = `image${slot}`;
         if (activeDiptych?.[imageKey]) {
             activeDiptych[imageKey].rotation = ((activeDiptych[imageKey].rotation || 0) + 90) % 360;
-            updateActiveTrayPreview();
+            requestTrayPreviewRefresh();
             requestPreviewRefresh();
         }
     }
@@ -403,22 +451,22 @@ const DiptychApp = (() => {
             activeDiptych[imageKey] = null;
             renderImagePool();
             renderActiveDiptychUI();
-            updateActiveTrayPreview();
+            requestTrayPreviewRefresh();
         }
     }
 
     // Remove an image path from the active diptych. Used when dragging an image
     // to a new slot so it acts like a move instead of a copy.
-    function removeImageFromDiptychs(path) {
+    function removeImageFromDiptychs(path, targetSlot = null) {
         const d = appState.diptychs[appState.activeDiptychIndex];
         if (!d) return;
-        if (d.image1 && d.image1.path === path) {
+        if (d.image1 && d.image1.path === path && targetSlot !== '1') {
             d.image1 = null;
-            updateActiveTrayPreview();
+            requestTrayPreviewRefresh();
         }
-        if (d.image2 && d.image2.path === path) {
+        if (d.image2 && d.image2.path === path && targetSlot !== '2') {
             d.image2 = null;
-            updateActiveTrayPreview();
+            requestTrayPreviewRefresh();
         }
     }
 
@@ -516,6 +564,15 @@ const DiptychApp = (() => {
         if (!activeDiptych) return;
         const { config } = activeDiptych;
         updateCanvasAspectRatio(config);
+        // Update grid layout for portrait vs landscape orientation
+        const canvasGrid = document.getElementById('canvas-grid');
+        if (config.orientation === 'portrait') {
+            canvasGrid.classList.remove('grid-cols-2');
+            canvasGrid.classList.add('grid-rows-2');
+        } else {
+            canvasGrid.classList.remove('grid-rows-2');
+            canvasGrid.classList.add('grid-cols-2');
+        }
         const sizeValue = `${config.width}x${config.height}`;
         outputSizeSelect.value = outputSizeSelect.querySelector(`option[value="${sizeValue}"]`) ? sizeValue : 'custom';
         customDimContainer.classList.toggle('hidden', outputSizeSelect.value !== 'custom');
@@ -523,15 +580,20 @@ const DiptychApp = (() => {
         customHeightInput.value = config.height;
         outputDpiSelect.value = config.dpi;
         imageFittingSelect.value = config.fit_mode;
-        borderSizeSlider.value = config.gap;
-        borderSizeValue.textContent = `${pxToMm(config.gap, config.dpi)} mm`;
-        outerBorderSizeSlider.value = config.outer_border;
-        outerBorderSizeValue.textContent = `${pxToMm(config.outer_border, config.dpi)} mm`;
+        borderSizeSlider.value = config.gap_mm;
+        borderSizeValue.textContent = `${config.gap_mm} mm`;
+        outerBorderSizeSlider.value = config.outer_border_mm;
+        outerBorderSizeValue.textContent = `${config.outer_border_mm} mm`;
         borderColorInput.value = config.border_color;
         // Sync crop focus selectors with the configuration
         if (cropFocusHSelect && cropFocusVSelect && Array.isArray(config.crop_focus)) {
             cropFocusHSelect.value = String(config.crop_focus[0]);
             cropFocusVSelect.value = String(config.crop_focus[1]);
+        }
+        // Hide dropdown crop focus controls since we now have interactive positioning
+        const cropFocusContainer = document.getElementById('crop-focus-container');
+        if (cropFocusContainer) {
+            cropFocusContainer.classList.add('hidden');
         }
         // Sync preview background with current border color
         previewImage.style.backgroundColor = config.border_color;
@@ -546,6 +608,7 @@ const DiptychApp = (() => {
         orientationBtn.classList.toggle('cursor-not-allowed', isSquare);
         document.getElementById('image-1-controls').classList.toggle('hidden', !activeDiptych.image1);
         document.getElementById('image-2-controls').classList.toggle('hidden', !activeDiptych.image2);
+        showFocalPointOverlay();
         requestPreviewRefresh();
     }
 
@@ -564,10 +627,21 @@ const DiptychApp = (() => {
             const delBtn = document.createElement('div');
             delBtn.className = 'delete-diptych-btn';
             delBtn.innerHTML = `<svg fill="currentColor" height="12" viewBox="0 0 256 256" width="12"><path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.51a12,12,0,0,1,17,17L145,128Z"></path></svg>`;
-            item.append(preview, number, delBtn);
+            // Selection checkbox for download
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.className = 'diptych-select-checkbox';
+            checkbox.checked = diptych.selected !== false;
+            checkbox.addEventListener('change', (e) => {
+                e.stopPropagation();
+                diptych.selected = checkbox.checked;
+                updateDownloadButtons();
+            });
+            item.append(preview, number, delBtn, checkbox);
             diptychTray.appendChild(item);
             updateTrayPreview(preview, diptych);
         });
+        updateDownloadButtons();
         const addButton = document.createElement('div');
         addButton.className = 'add-diptych-btn';
         addButton.innerHTML = `<svg fill="currentColor" height="24" viewBox="0 0 256 256" width="24"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"></path></svg>`;
@@ -594,6 +668,15 @@ const DiptychApp = (() => {
                     persistDiptychOrder();
                 }
             });
+        }
+    }
+
+    function updateDownloadButtons() {
+        const completePairs = appState.diptychs.filter(d => d.image1 && d.image2);
+        const selectedPairs = completePairs.filter(d => d.selected !== false);
+        if (downloadSelectedBtn) {
+            downloadSelectedBtn.textContent = `Download Selected (${selectedPairs.length})`;
+            downloadSelectedBtn.disabled = selectedPairs.length === 0;
         }
     }
 
@@ -625,6 +708,11 @@ const DiptychApp = (() => {
     function requestPreviewRefresh() {
         clearTimeout(appState.previewDebounceTimer);
         appState.previewDebounceTimer = setTimeout(refreshWysiwygPreview, PREVIEW_DEBOUNCE_DELAY);
+    }
+
+    function requestTrayPreviewRefresh() {
+        clearTimeout(appState.trayPreviewDebounceTimer);
+        appState.trayPreviewDebounceTimer = setTimeout(updateActiveTrayPreview, PREVIEW_DEBOUNCE_DELAY);
     }
 
     function showLowResPreview(diptych) {
@@ -671,10 +759,18 @@ const DiptychApp = (() => {
         showLowResPreview(activeDiptych);
         try {
             mainCanvas.classList.add('preview-loading');
-            // Create a deep copy of the diptych and attach crop_focus to each image
+            // Create a deep copy of the diptych and use per-image crop_focus (fallback to config)
             const diptychPayload = JSON.parse(JSON.stringify(activeDiptych));
-            if (diptychPayload.image1) diptychPayload.image1.crop_focus = activeDiptych.config.crop_focus;
-            if (diptychPayload.image2) diptychPayload.image2.crop_focus = activeDiptych.config.crop_focus;
+            if (diptychPayload.image1) {
+                diptychPayload.image1.crop_focus = activeDiptych.image1.crop_focus || activeDiptych.config.crop_focus;
+            }
+            if (diptychPayload.image2) {
+                diptychPayload.image2.crop_focus = activeDiptych.image2.crop_focus || activeDiptych.config.crop_focus;
+            }
+            // Convert mm to pixels at the config DPI for backend
+            const previewDpi = diptychPayload.config.dpi;
+            diptychPayload.config.gap = mmToPx(diptychPayload.config.gap_mm, previewDpi);
+            diptychPayload.config.outer_border = mmToPx(diptychPayload.config.outer_border_mm, previewDpi);
             const response = await fetch('/get_wysiwyg_preview', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -717,10 +813,18 @@ const DiptychApp = (() => {
         element.classList.toggle('portrait', diptych.config.orientation === 'portrait');
         element.classList.toggle('landscape', diptych.config.orientation !== 'portrait');
         try {
-            // Include crop_focus in payload
+            // Use per-image crop_focus (fallback to config)
             const diptychPayload = JSON.parse(JSON.stringify(diptych));
-            if (diptychPayload.image1) diptychPayload.image1.crop_focus = diptych.config.crop_focus;
-            if (diptychPayload.image2) diptychPayload.image2.crop_focus = diptych.config.crop_focus;
+            if (diptychPayload.image1) {
+                diptychPayload.image1.crop_focus = diptych.image1.crop_focus || diptych.config.crop_focus;
+            }
+            if (diptychPayload.image2) {
+                diptychPayload.image2.crop_focus = diptych.image2.crop_focus || diptych.config.crop_focus;
+            }
+            // Convert mm to pixels at the config DPI for backend
+            const trayDpi = diptychPayload.config.dpi;
+            diptychPayload.config.gap = mmToPx(diptychPayload.config.gap_mm, trayDpi);
+            diptychPayload.config.outer_border = mmToPx(diptychPayload.config.outer_border_mm, trayDpi);
             const response = await fetch('/get_wysiwyg_preview', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -788,23 +892,162 @@ const DiptychApp = (() => {
                 const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
                 if (activeDiptych) {
                     // Move the image from any existing pair to the new slot
-                    removeImageFromDiptychs(path);
+                    // Pass targetSlot to allow same image on both sides
+                    removeImageFromDiptychs(path, slot);
                     const imageKey = `image${slot}`;
-                    activeDiptych[imageKey] = { path };
+                    activeDiptych[imageKey] = { path, rotation: 0, crop_focus: [0.5, 0.5] };
                     renderImagePool();
                     renderDiptychTray();
                     renderActiveDiptychUI();
-                    updateActiveTrayPreview();
+                    requestTrayPreviewRefresh();
                     requestPreviewRefresh();
                 }
             });
         });
     }
 
+    // --- FOCAL POINT DRAG SYSTEM ---
+    function initFocalPointDrag() {
+        if (!focalPointOverlay || !focalPointIndicator1 || !focalPointIndicator2) return;
+
+        let isDragging = false;
+        let currentSlot = null;
+
+        function handleDragStart(e, slot) {
+            e.preventDefault();
+            isDragging = true;
+            currentSlot = slot;
+            const indicator = slot === 1 ? focalPointIndicator1 : focalPointIndicator2;
+            indicator.classList.add('dragging');
+        }
+
+        function handleDragMove(e) {
+            if (!isDragging || !currentSlot) return;
+            const bounds = getSlotBounds(currentSlot);
+            if (!bounds) return;
+
+            const rect = mainCanvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            // Calculate position relative to the slot
+            const x = Math.max(0, Math.min(1, (clientX - rect.left - bounds.left) / bounds.width));
+            const y = Math.max(0, Math.min(1, (clientY - rect.top - bounds.top) / bounds.height));
+
+            updateFocalPoint(currentSlot, x, y);
+        }
+
+        function handleDragEnd() {
+            if (!isDragging) return;
+            isDragging = false;
+            const indicator = currentSlot === 1 ? focalPointIndicator1 : focalPointIndicator2;
+            indicator.classList.remove('dragging');
+            currentSlot = null;
+            // Trigger preview refresh
+            requestTrayPreviewRefresh();
+            requestPreviewRefresh();
+        }
+
+        // Mouse events
+        focalPointIndicator1.addEventListener('mousedown', (e) => handleDragStart(e, 1));
+        focalPointIndicator2.addEventListener('mousedown', (e) => handleDragStart(e, 2));
+        document.addEventListener('mousemove', handleDragMove);
+        document.addEventListener('mouseup', handleDragEnd);
+
+        // Touch events
+        focalPointIndicator1.addEventListener('touchstart', (e) => handleDragStart(e, 1), { passive: false });
+        focalPointIndicator2.addEventListener('touchstart', (e) => handleDragStart(e, 2), { passive: false });
+        document.addEventListener('touchmove', handleDragMove, { passive: false });
+        document.addEventListener('touchend', handleDragEnd);
+    }
+
+    function getSlotBounds(slot) {
+        const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
+        if (!activeDiptych) return null;
+
+        const rect = mainCanvas.getBoundingClientRect();
+        const isPortrait = activeDiptych.config.orientation === 'portrait';
+
+        if (isPortrait) {
+            // Portrait: slots stacked vertically
+            const halfHeight = rect.height / 2;
+            return slot === 1
+                ? { left: 0, top: 0, width: rect.width, height: halfHeight }
+                : { left: 0, top: halfHeight, width: rect.width, height: halfHeight };
+        } else {
+            // Landscape: slots side by side
+            const halfWidth = rect.width / 2;
+            return slot === 1
+                ? { left: 0, top: 0, width: halfWidth, height: rect.height }
+                : { left: halfWidth, top: 0, width: halfWidth, height: rect.height };
+        }
+    }
+
+    function updateFocalPoint(slot, x, y) {
+        const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
+        if (!activeDiptych) return;
+
+        const imageKey = `image${slot}`;
+        if (activeDiptych[imageKey]) {
+            activeDiptych[imageKey].crop_focus = [x, y];
+        }
+
+        positionFocalPointIndicator(slot, x, y);
+    }
+
+    function positionFocalPointIndicator(slot, x, y) {
+        const bounds = getSlotBounds(slot);
+        if (!bounds) return;
+
+        const indicator = slot === 1 ? focalPointIndicator1 : focalPointIndicator2;
+        const pixelX = bounds.left + x * bounds.width;
+        const pixelY = bounds.top + y * bounds.height;
+
+        indicator.style.left = `${pixelX}px`;
+        indicator.style.top = `${pixelY}px`;
+    }
+
+    function showFocalPointOverlay() {
+        const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
+        if (!activeDiptych || !focalPointOverlay) return;
+
+        const isFillMode = activeDiptych.config.fit_mode === 'fill';
+        const hasImage1 = !!activeDiptych.image1;
+        const hasImage2 = !!activeDiptych.image2;
+
+        // Show overlay only in fill mode when at least one image is present
+        if (isFillMode && (hasImage1 || hasImage2)) {
+            focalPointOverlay.classList.remove('hidden');
+
+            // Position indicator 1
+            if (hasImage1) {
+                const focus1 = activeDiptych.image1.crop_focus || [0.5, 0.5];
+                positionFocalPointIndicator(1, focus1[0], focus1[1]);
+                focalPointIndicator1.classList.remove('hidden');
+            } else {
+                focalPointIndicator1.classList.add('hidden');
+            }
+
+            // Position indicator 2
+            if (hasImage2) {
+                const focus2 = activeDiptych.image2.crop_focus || [0.5, 0.5];
+                positionFocalPointIndicator(2, focus2[0], focus2[1]);
+                focalPointIndicator2.classList.remove('hidden');
+            } else {
+                focalPointIndicator2.classList.add('hidden');
+            }
+        } else {
+            focalPointOverlay.classList.add('hidden');
+        }
+    }
+
     // --- FINAL GENERATION ---
-    async function generateDiptychs() {
+    async function generateDiptychs(selectedOnly = false) {
         if (appState.isGenerating) return;
-        const pairsToGenerate = appState.diptychs.filter(d => d.image1 && d.image2);
+        let pairsToGenerate = appState.diptychs.filter(d => d.image1 && d.image2);
+        if (selectedOnly) {
+            pairsToGenerate = pairsToGenerate.filter(d => d.selected !== false);
+        }
         if (pairsToGenerate.length === 0) {
             alert("Please create at least one complete diptych pair before downloading.");
             return;
@@ -813,10 +1056,14 @@ const DiptychApp = (() => {
         showLoading('Preparing generation...', 0);
         const payload = {
             pairs: pairsToGenerate.map(d => {
-                // Copy image objects and attach crop_focus to each
-                const img1 = d.image1 ? { ...d.image1, crop_focus: d.config.crop_focus } : null;
-                const img2 = d.image2 ? { ...d.image2, crop_focus: d.config.crop_focus } : null;
-                return { pair: [img1, img2], config: d.config };
+                // Copy image objects and use per-image crop_focus (fallback to config)
+                const img1 = d.image1 ? { ...d.image1, crop_focus: d.image1.crop_focus || d.config.crop_focus } : null;
+                const img2 = d.image2 ? { ...d.image2, crop_focus: d.image2.crop_focus || d.config.crop_focus } : null;
+                // Convert mm to pixels at full DPI for final generation
+                const configCopy = { ...d.config };
+                configCopy.gap = mmToPx(d.config.gap_mm, d.config.dpi);
+                configCopy.outer_border = mmToPx(d.config.outer_border_mm, d.config.dpi);
+                return { pair: [img1, img2], config: configCopy };
             }),
             order: appState.diptychs.map(d => ({
                 image1: d.image1 ? d.image1.path : null,

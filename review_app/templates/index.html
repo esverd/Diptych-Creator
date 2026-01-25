@@ -48,6 +48,7 @@
                     <option value="random">Random</option>
                 </select>
                 <button id="auto-pair-btn" aria-label="Automatically pair images" class="btn btn-secondary"><span class="truncate">Auto Pair</span></button>
+                <button id="download-selected-btn" aria-label="Download selected diptychs" class="btn btn-secondary"><span class="truncate">Download Selected (0)</span></button>
                 <button id="download-btn" aria-label="Download all diptychs" class="btn btn-primary"><span class="truncate">Download All</span></button>
                 <button id="mobile-menu-btn" class="icon-btn md:hidden"></button>
             </div>
@@ -79,9 +80,13 @@
                         <img id="lowres-img1" class="flex-1 object-cover" alt="Low res image 1">
                         <img id="lowres-img2" class="flex-1 object-cover" alt="Low res image 2">
                     </div>
-                    <div id="canvas-grid" class="absolute inset-0 grid grid-cols-2 h-full">
+                    <div id="canvas-grid" class="absolute inset-0 grid h-full">
                         <div class="drop-zone" data-slot="1"></div>
                         <div class="drop-zone" data-slot="2"></div>
+                    </div>
+                    <div id="focal-point-overlay" class="hidden">
+                        <div id="focal-point-indicator-1" class="focal-point-indicator" data-slot="1"></div>
+                        <div id="focal-point-indicator-2" class="focal-point-indicator" data-slot="2"></div>
                     </div>
                 </div>
                 <p class="mt-4 text-sm text-[var(--text-secondary)]">Drag images from the library or <label id="upload-label" class="text-[var(--primary-color)] font-medium hover:underline cursor-pointer">click here to upload</label>.</p>
@@ -99,10 +104,11 @@
                                     <option value="7x5">7 x 5</option>
                                     <option value="6x4">6 x 4</option>
                                     <option value="10x10">10 x 10 (Square)</option>
-                                    <option value="custom">Custom...</option>
+                                    <option value="custom">Custom Size...</option>
                                 </select>
                                 <button id="orientation-btn" class="icon-btn shrink-0" aria-label="Toggle orientation"></button>
                             </div>
+                            <p class="text-xs text-[var(--text-secondary)] mt-1">Select "Custom Size" for any dimensions</p>
                         </div>
                         <div id="custom-dim-container" class="hidden">
                             <label id="custom-dim-label" class="config-label" for="custom-width">Custom Dimensions</label>
@@ -133,17 +139,17 @@
                                 <label class="config-label" for="border-size">Image Spacing</label>
                                 <p id="border-size-value" class="text-xs text-[var(--text-secondary)]">0 mm</p>
                             </div>
-                            <input class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1" id="border-size" max="100" min="0" name="border-size" type="range" value="20"/>
+                            <input class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1" id="border-size" max="20" min="0" step="0.5" name="border-size" type="range" value="2"/>
+                        </div>
+                        <div>
+                            <div class="flex items-center justify-between">
+                                <label class="config-label" for="outer-border-size">Outer Border Size</label>
+                                <p id="outer-border-size-value" class="text-xs text-[var(--text-secondary)]">0 mm</p>
+                            </div>
+                            <input class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1" id="outer-border-size" max="20" min="0" step="0.5" name="outer-border-size" type="range" value="2"/>
                         </div>
                         <details id="advanced-options" class="space-y-3">
                             <summary class="config-heading cursor-pointer select-none">More Options</summary>
-                            <div>
-                                <div class="flex items-center justify-between">
-                                    <label class="config-label" for="outer-border-size">Outer Border Size</label>
-                                    <p id="outer-border-size-value" class="text-xs text-[var(--text-secondary)]">0 mm</p>
-                                </div>
-                                <input class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1" id="outer-border-size" max="100" min="0" name="outer-border-size" type="range" value="20"/>
-                            </div>
                             <div>
                                 <label class="config-label" for="border-color">Border Color</label>
                                 <input type="color" id="border-color" name="border-color" value="#ffffff" class="form-input-custom" style="width: 3rem; height: 2rem; padding: 0; border-radius: 0.5rem;">
@@ -152,8 +158,9 @@
                                  is preserved when cropping.  Horizontal (left, center, right) and
                                  vertical (top, center, bottom) positions map to 0.0, 0.5 and 1.0
                                  respectively. -->
-                            <div>
+                            <div id="crop-focus-container">
                                 <label class="config-label" for="crop-focus-h">Crop Focus</label>
+                                <p class="text-xs text-[var(--text-secondary)] mb-1">Adjusts which part of the image is kept when cropping</p>
                                 <div class="flex gap-2 mt-1">
                                     <select id="crop-focus-h" name="crop-focus-h" aria-label="Horizontal crop focus" class="form-input-custom flex-1">
                                         <option value="0">Left</option>
@@ -168,6 +175,9 @@
                                 </div>
                             </div>
                         </details>
+                        <button id="apply-to-all-btn" class="btn btn-secondary w-full text-xs mt-3">
+                            Apply Settings to All Diptychs
+                        </button>
                     </div>
                 </div>
                 <div id="image-1-controls" class="hidden">
