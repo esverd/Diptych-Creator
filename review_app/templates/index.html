@@ -128,13 +128,6 @@
                             </select>
                         </div>
                         <div>
-                            <label class="config-label" for="image-fitting">Image Fitting</label>
-                            <select class="form-input-custom" id="image-fitting" name="image-fitting">
-                                <option value="fill">Crop / Fill</option>
-                                <option value="fit">Fit (No Crop)</option>
-                            </select>
-                        </div>
-                        <div>
                             <div class="flex items-center justify-between">
                                 <label class="config-label" for="border-size">Image Spacing</label>
                                 <p id="border-size-value" class="text-xs text-[var(--text-secondary)]">0 mm</p>
@@ -192,6 +185,34 @@
                             Remove
                         </button>
                     </div>
+                    <div class="mt-3">
+                        <label class="config-label" for="image-1-fit-mode">Fit Mode</label>
+                        <select class="form-input-custom" id="image-1-fit-mode">
+                            <option value="fill">Crop / Fill</option>
+                            <option value="fit">Fit (No Crop)</option>
+                            <option value="custom_size">Custom Size</option>
+                        </select>
+                        <p class="text-xs text-[var(--text-secondary)] mt-1">How this image fills its space</p>
+                    </div>
+                    <div id="image-1-scale-container" class="mt-2 hidden">
+                        <div class="flex items-center justify-between">
+                            <label class="config-label" for="image-1-scale">Zoom Level</label>
+                            <p id="image-1-scale-value" class="text-xs text-[var(--text-secondary)]">100%</p>
+                        </div>
+                        <input
+                            class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1"
+                            id="image-1-scale"
+                            type="range"
+                            min="0.5"
+                            max="2.0"
+                            step="0.05"
+                            value="1.0"
+                            aria-label="Zoom level for image 1"/>
+                        <div class="flex justify-between text-xs text-[var(--text-secondary)] mt-1">
+                            <span>50% (show more)</span>
+                            <span>200% (show less)</span>
+                        </div>
+                    </div>
                 </div>
                 <div id="image-2-controls" class="hidden">
                     <h3 class="config-heading">Image 2</h3>
@@ -204,6 +225,34 @@
                             <svg class="mr-1.5" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                             Remove
                         </button>
+                    </div>
+                    <div class="mt-3">
+                        <label class="config-label" for="image-2-fit-mode">Fit Mode</label>
+                        <select class="form-input-custom" id="image-2-fit-mode">
+                            <option value="fill">Crop / Fill</option>
+                            <option value="fit">Fit (No Crop)</option>
+                            <option value="custom_size">Custom Size</option>
+                        </select>
+                        <p class="text-xs text-[var(--text-secondary)] mt-1">How this image fills its space</p>
+                    </div>
+                    <div id="image-2-scale-container" class="mt-2 hidden">
+                        <div class="flex items-center justify-between">
+                            <label class="config-label" for="image-2-scale">Zoom Level</label>
+                            <p id="image-2-scale-value" class="text-xs text-[var(--text-secondary)]">100%</p>
+                        </div>
+                        <input
+                            class="w-full h-2 bg-[var(--border-color)] rounded-lg appearance-none cursor-pointer accent-[var(--primary-color)] mt-1"
+                            id="image-2-scale"
+                            type="range"
+                            min="0.5"
+                            max="2.0"
+                            step="0.05"
+                            value="1.0"
+                            aria-label="Zoom level for image 2"/>
+                        <div class="flex justify-between text-xs text-[var(--text-secondary)] mt-1">
+                            <span>50% (show more)</span>
+                            <span>200% (show less)</span>
+                        </div>
                     </div>
                 </div>
                 <div class="pt-4 border-t border-[var(--accent-color)]">

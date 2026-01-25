@@ -170,30 +170,36 @@ def _generate_preview_job(job_id: str, diptych_data: dict) -> None:
             if not os.path.exists(path1):
                 raise FileNotFoundError(image1_data['path'])
             crop_focus1 = image1_data.get('crop_focus')
+            fit_mode1 = image1_data.get('fit_mode', config.get('fit_mode', 'fill'))
+            scale_factor1 = image1_data.get('scale_factor', 1.0)
             img1 = diptych_creator.process_source_image(
                 path1,
                 processing_dims,
                 image1_data.get('rotation', 0),
-                config.get('fit_mode', 'fill'),
+                fit_mode1,
                 True,
                 border_color,
                 crop_focus1,
                 is_landscape,
+                scale_factor1,
             )
         if image2_data:
             path2 = os.path.join(UPLOAD_DIR, secure_filename(os.path.basename(image2_data['path'])))
             if not os.path.exists(path2):
                 raise FileNotFoundError(image2_data['path'])
             crop_focus2 = image2_data.get('crop_focus')
+            fit_mode2 = image2_data.get('fit_mode', config.get('fit_mode', 'fill'))
+            scale_factor2 = image2_data.get('scale_factor', 1.0)
             img2 = diptych_creator.process_source_image(
                 path2,
                 processing_dims,
                 image2_data.get('rotation', 0),
-                config.get('fit_mode', 'fill'),
+                fit_mode2,
                 True,
                 border_color,
                 crop_focus2,
                 is_landscape,
+                scale_factor2,
             )
         if not img1 and not img2:
             raise RuntimeError('Error processing images')
@@ -439,30 +445,36 @@ def get_wysiwyg_preview():
             if not os.path.exists(path1):
                 return jsonify({"error": f"Image not found: {image1_data['path']}"}), 404
             crop_focus1 = image1_data.get('crop_focus')
+            fit_mode1 = image1_data.get('fit_mode', config.get('fit_mode', 'fill'))
+            scale_factor1 = image1_data.get('scale_factor', 1.0)
             img1 = diptych_creator.process_source_image(
                 path1,
                 processing_dims,
                 image1_data.get('rotation', 0),
-                config.get('fit_mode', 'fill'),
+                fit_mode1,
                 True,
                 config.get('border_color', 'white'),
                 crop_focus1,
                 is_landscape,
+                scale_factor1,
             )
         if image2_data:
             path2 = os.path.join(UPLOAD_DIR, secure_filename(os.path.basename(image2_data['path'])))
             if not os.path.exists(path2):
                 return jsonify({"error": f"Image not found: {image2_data['path']}"}), 404
             crop_focus2 = image2_data.get('crop_focus')
+            fit_mode2 = image2_data.get('fit_mode', config.get('fit_mode', 'fill'))
+            scale_factor2 = image2_data.get('scale_factor', 1.0)
             img2 = diptych_creator.process_source_image(
                 path2,
                 processing_dims,
                 image2_data.get('rotation', 0),
-                config.get('fit_mode', 'fill'),
+                fit_mode2,
                 True,
                 config.get('border_color', 'white'),
                 crop_focus2,
                 is_landscape,
+                scale_factor2,
             )
         if not img1 and not img2:
             return "Error processing images", 500

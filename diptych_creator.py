@@ -111,6 +111,7 @@ def process_source_image(
     background_color: str = 'white',
     crop_focus: tuple | None = None,
     is_landscape_diptych: bool | None = None,
+    scale_factor: float = 1.0,
 ) -> Image.Image | None:
     """
     Load an image from disk, apply EXIF orientation and manual rotation, then
@@ -124,20 +125,28 @@ def process_source_image(
         Pixel width and height of the diptych area (both halves combined).
     rotation_override : int, optional
         Degrees to rotate the image before any auto rotation or cropping.
-    fit_mode : {'fill', 'fit'}, optional
+    fit_mode : {'fill', 'fit', 'custom_size'}, optional
         Determines whether the image should be cropped to completely fill
-        the half cell ('fill') or scaled down and padded to preserve its
-        aspect ratio ('fit').
+        the half cell ('fill'), scaled down and padded to preserve its
+        aspect ratio ('fit'), or scaled by a custom factor before cropping
+        ('custom_size').
     auto_rotate : bool, optional
         When True and fit_mode='fill', the image is rotated to match the
         orientation of the target cell if their orientations differ.
     background_color : str, optional
         Used when fit_mode='fit' to pad the image.
     crop_focus : tuple(float, float) or None, optional
-        When fit_mode='fill', specifies the relative focal point within the
-        image to keep during cropping.  The tuple values represent the
-        horizontal and vertical position as fractions between 0.0 and 1.0
-        (0.5, 0.5 corresponds to the center).  If None, the center is used.
+        When fit_mode='fill' or 'custom_size', specifies the relative focal
+        point within the image to keep during cropping.  The tuple values
+        represent the horizontal and vertical position as fractions between
+        0.0 and 1.0 (0.5, 0.5 corresponds to the center).  If None, the
+        center is used.
+    is_landscape_diptych : bool or None, optional
+        Override automatic orientation detection for the diptych layout.
+    scale_factor : float, optional
+        Used with fit_mode='custom_size'. Scales the image before cropping.
+        Values > 1.0 zoom in (show less), < 1.0 zoom out (show more).
+        Default is 1.0 (equivalent to 'fill' mode).
 
     Returns
     -------
@@ -148,7 +157,8 @@ def process_source_image(
         with Image.open(image_path) as img:
             img = apply_exif_orientation(img)
             if rotation_override:
-                img = img.rotate(rotation_override, expand=True)
+                # Negate for clockwise rotation (PIL rotates counter-clockwise by default)
+                img = img.rotate(-rotation_override, expand=True)
             diptych_w, diptych_h = target_diptych_dims
             # Determine orientation, allowing the caller to override the
             # automatic inference.  This is useful for square layouts where
@@ -166,26 +176,38 @@ def process_source_image(
                 if cell_landscape != img_landscape:
                     img = img.rotate(90, expand=True)
             target_aspect = half_w / half_h
-            if fit_mode == 'fill':
+            if fit_mode == 'fill' or fit_mode == 'custom_size':
                 img_aspect = img.width / img.height
-                # Choose crop focus; default center
+
+                # Get crop focus (default center)
                 focus_x, focus_y = 0.5, 0.5
                 if crop_focus:
                     fx, fy = crop_focus
                     focus_x = min(max(float(fx), 0.0), 1.0)
                     focus_y = min(max(float(fy), 0.0), 1.0)
+
+                # For custom_size mode, scale image first
+                if fit_mode == 'custom_size' and scale_factor != 1.0:
+                    new_width = int(img.width * scale_factor)
+                    new_height = int(img.height * scale_factor)
+                    img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+                    img_aspect = img.width / img.height
+
+                # Crop to target aspect ratio using focal point
                 if img_aspect > target_aspect:
-                    # Image is wider than target; crop horizontally
+                    # Image wider than target; crop horizontally
                     new_width = int(target_aspect * img.height)
                     max_offset = img.width - new_width
                     offset = int(max_offset * focus_x)
                     img = img.crop((offset, 0, offset + new_width, img.height))
                 else:
-                    # Image is taller than target; crop vertically
+                    # Image taller than target; crop vertically
                     new_height = int(img.width / target_aspect)
                     max_offset = img.height - new_height
                     offset = int(max_offset * focus_y)
                     img = img.crop((0, offset, img.width, offset + new_height))
+
+                # Resize to final dimensions
                 return img.resize((half_w, half_h), Image.Resampling.LANCZOS)
             else:
                 # Fit mode: scale to fit within the cell and pad with background color
@@ -295,25 +317,36 @@ def create_diptych(
         },
         dpi,
     )
+    # Image 1 - use per-image fit_mode/scale_factor if available
+    fit_mode1 = image_data1.get('fit_mode', fit_mode)  # Fallback to global
+    scale_factor1 = image_data1.get('scale_factor', 1.0)
+
     img1 = process_source_image(
         image_data1['path'],
         processing_dims,
         image_data1.get('rotation', 0),
-        fit_mode,
+        fit_mode1,  # Per-image
         True,
         border_color,
         crop_focus1,
         is_landscape,
+        scale_factor1,  # Per-image
     )
+
+    # Image 2 - use per-image fit_mode/scale_factor if available
+    fit_mode2 = image_data2.get('fit_mode', fit_mode)  # Fallback to global
+    scale_factor2 = image_data2.get('scale_factor', 1.0)
+
     img2 = process_source_image(
         image_data2['path'],
         processing_dims,
         image_data2.get('rotation', 0),
-        fit_mode,
+        fit_mode2,  # Per-image
         True,
         border_color,
         crop_focus2,
         is_landscape,
+        scale_factor2,  # Per-image
     )
     if not img1 or not img2:
         failed_images = []

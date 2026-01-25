@@ -56,7 +56,6 @@ const DiptychApp = (() => {
     const customWidthInput = document.getElementById('custom-width');
     const customHeightInput = document.getElementById('custom-height');
     const outputDpiSelect = document.getElementById('output-dpi');
-    const imageFittingSelect = document.getElementById('image-fitting');
     const borderSizeSlider = document.getElementById('border-size');
     const borderSizeValue = document.getElementById('border-size-value');
     const zipToggle = document.getElementById('zip-toggle');
@@ -102,10 +101,14 @@ const DiptychApp = (() => {
         orientationBtn.addEventListener('click', toggleOrientation);
         [customWidthInput, customHeightInput].forEach(el => el.addEventListener('input', handleConfigChange));
         outputDpiSelect.addEventListener('change', handleConfigChange);
-        imageFittingSelect.addEventListener('change', handleConfigChange);
         borderSizeSlider.addEventListener('input', handleConfigChange);
         outerBorderSizeSlider.addEventListener('input', handleConfigChange);
         borderColorInput.addEventListener('input', handleConfigChange);
+        // Per-image fit mode controls
+        document.getElementById('image-1-fit-mode')?.addEventListener('change', () => handleImageFitModeChange(1));
+        document.getElementById('image-2-fit-mode')?.addEventListener('change', () => handleImageFitModeChange(2));
+        document.getElementById('image-1-scale')?.addEventListener('input', () => handleImageScaleChange(1));
+        document.getElementById('image-2-scale')?.addEventListener('input', () => handleImageScaleChange(2));
         if (cropFocusHSelect) cropFocusHSelect.addEventListener('change', handleConfigChange);
         if (cropFocusVSelect) cropFocusVSelect.addEventListener('change', handleConfigChange);
         if (applyToAllBtn) applyToAllBtn.addEventListener('click', applyConfigToAll);
@@ -270,9 +273,22 @@ const DiptychApp = (() => {
             const response = await fetch('/auto_group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method }) });
             if (!response.ok) throw new Error('Auto grouping failed');
             const data = await response.json();
+            const defaultFitMode = baseConfig.fit_mode || 'fit';
             appState.diptychs = data.pairs.map(p => ({
-                image1: p[0] ? { path: p[0], rotation: 0, crop_focus: [0.5, 0.5] } : null,
-                image2: p[1] ? { path: p[1], rotation: 0, crop_focus: [0.5, 0.5] } : null,
+                image1: p[0] ? {
+                    path: p[0],
+                    rotation: 0,
+                    fit_mode: defaultFitMode,
+                    scale_factor: 1.0,
+                    crop_focus: [0.5, 0.5]
+                } : null,
+                image2: p[1] ? {
+                    path: p[1],
+                    rotation: 0,
+                    fit_mode: defaultFitMode,
+                    scale_factor: 1.0,
+                    crop_focus: [0.5, 0.5]
+                } : null,
                 config: { ...baseConfig },
                 selected: true
             }));
@@ -394,7 +410,6 @@ const DiptychApp = (() => {
             [config.width, config.height] = selectedSize.split('x').map(parseFloat);
         }
         config.dpi = parseInt(outputDpiSelect.value, 10);
-        config.fit_mode = imageFittingSelect.value;
         config.gap_mm = parseFloat(borderSizeSlider.value);
         borderSizeValue.textContent = `${config.gap_mm} mm`;
         config.outer_border_mm = parseFloat(outerBorderSizeSlider.value);
@@ -416,6 +431,51 @@ const DiptychApp = (() => {
         requestTrayPreviewRefresh();
         requestPreviewRefresh();
         saveSettings();
+    }
+
+    function handleImageFitModeChange(slot) {
+        const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
+        if (!activeDiptych) return;
+
+        const imageKey = `image${slot}`;
+        const image = activeDiptych[imageKey];
+        if (!image) return;
+
+        const select = document.getElementById(`image-${slot}-fit-mode`);
+        const scaleContainer = document.getElementById(`image-${slot}-scale-container`);
+
+        image.fit_mode = select.value;
+
+        // Show scale slider only for custom_size mode
+        if (scaleContainer) {
+            scaleContainer.classList.toggle('hidden', select.value !== 'custom_size');
+        }
+
+        // Update focal point overlay (only visible for fill or custom_size modes)
+        showFocalPointOverlay();
+
+        requestTrayPreviewRefresh();
+        requestPreviewRefresh();
+    }
+
+    function handleImageScaleChange(slot) {
+        const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
+        if (!activeDiptych) return;
+
+        const imageKey = `image${slot}`;
+        const image = activeDiptych[imageKey];
+        if (!image) return;
+
+        const slider = document.getElementById(`image-${slot}-scale`);
+        const valueDisplay = document.getElementById(`image-${slot}-scale-value`);
+
+        image.scale_factor = parseFloat(slider.value);
+        if (valueDisplay) {
+            valueDisplay.textContent = `${Math.round(image.scale_factor * 100)}%`;
+        }
+
+        requestTrayPreviewRefresh();
+        requestPreviewRefresh();
     }
 
     function toggleOrientation() {
@@ -584,20 +644,22 @@ const DiptychApp = (() => {
             canvasGrid.classList.remove('grid-rows-2');
             canvasGrid.classList.add('grid-cols-2');
         }
-        const sizeValue = `${config.width}x${config.height}`;
-        outputSizeSelect.value = outputSizeSelect.querySelector(`option[value="${sizeValue}"]`) ? sizeValue : 'custom';
-        // Show custom dimension inputs when custom size is selected
-        if (customDimContainer) {
-            if (outputSizeSelect.value === 'custom') {
-                customDimContainer.classList.remove('hidden');
-            } else {
-                customDimContainer.classList.add('hidden');
+        // Only update dropdown if user hasn't explicitly selected 'custom'
+        // (avoid overriding user's selection when they've chosen custom size)
+        if (outputSizeSelect.value !== 'custom') {
+            const sizeValue = `${config.width}x${config.height}`;
+            const matchingOption = outputSizeSelect.querySelector(`option[value="${sizeValue}"]`);
+            if (matchingOption) {
+                outputSizeSelect.value = sizeValue;
             }
+        }
+        // Sync container visibility with dropdown state
+        if (customDimContainer) {
+            customDimContainer.classList.toggle('hidden', outputSizeSelect.value !== 'custom');
         }
         customWidthInput.value = config.width;
         customHeightInput.value = config.height;
         outputDpiSelect.value = config.dpi;
-        imageFittingSelect.value = config.fit_mode;
         borderSizeSlider.value = config.gap_mm;
         borderSizeValue.textContent = `${config.gap_mm} mm`;
         outerBorderSizeSlider.value = config.outer_border_mm;
@@ -626,6 +688,34 @@ const DiptychApp = (() => {
         orientationBtn.classList.toggle('cursor-not-allowed', isSquare);
         document.getElementById('image-1-controls').classList.toggle('hidden', !activeDiptych.image1);
         document.getElementById('image-2-controls').classList.toggle('hidden', !activeDiptych.image2);
+
+        // Sync per-image fit mode controls
+        [1, 2].forEach(slot => {
+            const imageKey = `image${slot}`;
+            const image = activeDiptych[imageKey];
+            const select = document.getElementById(`image-${slot}-fit-mode`);
+            const scaleSlider = document.getElementById(`image-${slot}-scale`);
+            const scaleValue = document.getElementById(`image-${slot}-scale-value`);
+            const scaleContainer = document.getElementById(`image-${slot}-scale-container`);
+
+            if (image && select) {
+                // Set fit mode dropdown
+                select.value = image.fit_mode || 'fit';
+
+                // Set scale slider value and display
+                if (scaleSlider && scaleValue) {
+                    const factor = image.scale_factor || 1.0;
+                    scaleSlider.value = factor;
+                    scaleValue.textContent = `${Math.round(factor * 100)}%`;
+                }
+
+                // Show/hide scale container based on mode
+                if (scaleContainer) {
+                    scaleContainer.classList.toggle('hidden', image.fit_mode !== 'custom_size');
+                }
+            }
+        });
+
         showFocalPointOverlay();
         requestPreviewRefresh();
     }
@@ -913,7 +1003,14 @@ const DiptychApp = (() => {
                     // Pass targetSlot to allow same image on both sides
                     removeImageFromDiptychs(path, slot);
                     const imageKey = `image${slot}`;
-                    activeDiptych[imageKey] = { path, rotation: 0, crop_focus: [0.5, 0.5] };
+                    const defaultFitMode = activeDiptych.config.fit_mode || 'fit';
+                    activeDiptych[imageKey] = {
+                        path,
+                        rotation: 0,
+                        fit_mode: defaultFitMode,
+                        scale_factor: 1.0,
+                        crop_focus: [0.5, 0.5]
+                    };
                     renderImagePool();
                     renderDiptychTray();
                     renderActiveDiptychUI();
@@ -1029,16 +1126,18 @@ const DiptychApp = (() => {
         const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
         if (!activeDiptych || !focalPointOverlay) return;
 
-        const isFillMode = activeDiptych.config.fit_mode === 'fill';
-        const hasImage1 = !!activeDiptych.image1;
-        const hasImage2 = !!activeDiptych.image2;
+        // Check which images use crop focus (fill or custom_size modes)
+        const image1UsesCropFocus = activeDiptych.image1 &&
+            (activeDiptych.image1.fit_mode === 'fill' || activeDiptych.image1.fit_mode === 'custom_size');
+        const image2UsesCropFocus = activeDiptych.image2 &&
+            (activeDiptych.image2.fit_mode === 'fill' || activeDiptych.image2.fit_mode === 'custom_size');
 
-        // Show overlay only in fill mode when at least one image is present
-        if (isFillMode && (hasImage1 || hasImage2)) {
+        // Show overlay if at least one image uses crop focus
+        if (image1UsesCropFocus || image2UsesCropFocus) {
             focalPointOverlay.classList.remove('hidden');
 
-            // Position indicator 1
-            if (hasImage1) {
+            // Show/position indicator 1 only if image1 uses crop focus
+            if (image1UsesCropFocus) {
                 const focus1 = activeDiptych.image1.crop_focus || [0.5, 0.5];
                 positionFocalPointIndicator(1, focus1[0], focus1[1]);
                 focalPointIndicator1.classList.remove('hidden');
@@ -1046,8 +1145,8 @@ const DiptychApp = (() => {
                 focalPointIndicator1.classList.add('hidden');
             }
 
-            // Position indicator 2
-            if (hasImage2) {
+            // Show/position indicator 2 only if image2 uses crop focus
+            if (image2UsesCropFocus) {
                 const focus2 = activeDiptych.image2.crop_focus || [0.5, 0.5];
                 positionFocalPointIndicator(2, focus2[0], focus2[1]);
                 focalPointIndicator2.classList.remove('hidden');
