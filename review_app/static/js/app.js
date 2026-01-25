@@ -293,14 +293,20 @@ const DiptychApp = (() => {
     function handleOutputSizeChange() {
         const selected = outputSizeSelect.value;
         const isCustom = selected === 'custom';
-        customDimContainer.classList.toggle('hidden', !isCustom);
+        if (customDimContainer) {
+            if (isCustom) {
+                customDimContainer.classList.remove('hidden');
+            } else {
+                customDimContainer.classList.add('hidden');
+            }
+        }
         if (isCustom) {
             const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
             if (activeDiptych) {
                 customWidthInput.value = activeDiptych.config.width;
                 customHeightInput.value = activeDiptych.config.height;
             }
-            customWidthInput.focus();
+            if (customWidthInput) customWidthInput.focus();
         }
         handleConfigChange();
     }
@@ -437,7 +443,12 @@ const DiptychApp = (() => {
         const activeDiptych = appState.diptychs[appState.activeDiptychIndex];
         const imageKey = `image${slot}`;
         if (activeDiptych?.[imageKey]) {
-            activeDiptych[imageKey].rotation = ((activeDiptych[imageKey].rotation || 0) + 90) % 360;
+            // Ensure rotation property exists and increment by 90 degrees
+            const currentRotation = activeDiptych[imageKey].rotation || 0;
+            activeDiptych[imageKey].rotation = (currentRotation + 90) % 360;
+            console.log(`Rotated image ${slot} to ${activeDiptych[imageKey].rotation}°`);
+            // Update focal point overlay positions in case orientation changed
+            showFocalPointOverlay();
             requestTrayPreviewRefresh();
             requestPreviewRefresh();
         }
@@ -575,7 +586,14 @@ const DiptychApp = (() => {
         }
         const sizeValue = `${config.width}x${config.height}`;
         outputSizeSelect.value = outputSizeSelect.querySelector(`option[value="${sizeValue}"]`) ? sizeValue : 'custom';
-        customDimContainer.classList.toggle('hidden', outputSizeSelect.value !== 'custom');
+        // Show custom dimension inputs when custom size is selected
+        if (customDimContainer) {
+            if (outputSizeSelect.value === 'custom') {
+                customDimContainer.classList.remove('hidden');
+            } else {
+                customDimContainer.classList.add('hidden');
+            }
+        }
         customWidthInput.value = config.width;
         customHeightInput.value = config.height;
         outputDpiSelect.value = config.dpi;
@@ -767,8 +785,8 @@ const DiptychApp = (() => {
             if (diptychPayload.image2) {
                 diptychPayload.image2.crop_focus = activeDiptych.image2.crop_focus || activeDiptych.config.crop_focus;
             }
-            // Convert mm to pixels at the config DPI for backend
-            const previewDpi = diptychPayload.config.dpi;
+            // Convert mm to pixels using the SAME DPI the backend will use for preview (capped at 150)
+            const previewDpi = Math.min(diptychPayload.config.dpi, 150);
             diptychPayload.config.gap = mmToPx(diptychPayload.config.gap_mm, previewDpi);
             diptychPayload.config.outer_border = mmToPx(diptychPayload.config.outer_border_mm, previewDpi);
             const response = await fetch('/get_wysiwyg_preview', {
@@ -821,8 +839,8 @@ const DiptychApp = (() => {
             if (diptychPayload.image2) {
                 diptychPayload.image2.crop_focus = diptych.image2.crop_focus || diptych.config.crop_focus;
             }
-            // Convert mm to pixels at the config DPI for backend
-            const trayDpi = diptychPayload.config.dpi;
+            // Convert mm to pixels using the SAME DPI the backend will use for preview (capped at 150)
+            const trayDpi = Math.min(diptychPayload.config.dpi, 150);
             diptychPayload.config.gap = mmToPx(diptychPayload.config.gap_mm, trayDpi);
             diptychPayload.config.outer_border = mmToPx(diptychPayload.config.outer_border_mm, trayDpi);
             const response = await fetch('/get_wysiwyg_preview', {
