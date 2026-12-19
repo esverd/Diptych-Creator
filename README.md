@@ -110,3 +110,7 @@ Export at 300 DPI, print on the SELPHY's postcard-size paper with borderless pri
 For four photos per strip, select **SELPHY · Four-photo strips (3:2)**. Each of its eight cells is 42 × 28 mm (landscape 3:2), with the same central cutting gutter and a blank footer on each strip. Upload the same four photos twice for matching copies, or use eight different photos.
 
 ![Example four-photo 3:2 SELPHY strips with generated sample photos](docs/examples/selphy-four-photo-3x2-example.jpg)
+
+For a taller photo shape, choose **SELPHY · Four-photo strips (4:3)**. Each of its eight landscape cells is 42 × 31.5 mm (4:3). The strips retain the central cutting gutter, with narrower gaps and a shorter footer to accommodate the taller photos.
+
+![Example four-photo 4:3 SELPHY strips with generated sample photos](docs/examples/selphy-four-photo-4x3-example.jpg)
