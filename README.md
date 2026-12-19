@@ -1,6 +1,6 @@
 # Diptych Creator
 
-Local Flask app for arranging uploaded images into diptych layouts and exporting JPEG or ZIP output.
+Local Flask app for arranging uploaded images in photo layouts and exporting JPEG or ZIP output.
 
 ## Setup
 
@@ -53,6 +53,29 @@ docker run --rm -p 5000:5000 diptych-creator
 ## Sizing and photo framing
 
 Choose **Units for all lengths** to work in millimeters, inches, or pixels. Output width/height, photo spacing, and outer border use the same unit. Changing the unit converts the controls without changing the composition. In physical units, DPI changes export pixel resolution while print size and spacing stay fixed. In pixels, DPI changes print size while pixel dimensions stay fixed.
+
+## Layout templates
+
+Choose **Layout template** in the editor. Classic diptych keeps the original adjustable two-photo layout. The bundled templates include a single photo and a three-photo composition with unequal cells. Select a library photo and click a cell to place it; click a placed photo to adjust its framing. **Auto Fill** groups the current library into compositions using the selected template's cell count. Switching layouts preserves photos by matching cell IDs first and then fills remaining cells in order. If there are too few cells, the app asks before returning the remaining photos to the library. Layout changes can be undone.
+
+Add custom `.json` files to `templates/layouts/`, then reload the app. The picker reports invalid files while continuing to load valid ones. For example:
+
+```json
+{
+  "version": 1,
+  "id": "two-unequal",
+  "name": "Two unequal photos",
+  "canvas": {"width": 300, "height": 200, "unit": "mm", "background": "#ffffff"},
+  "cells": [
+    {"id": "large", "x": 10, "y": 10, "width": 175, "height": 180},
+    {"id": "small", "x": 195, "y": 10, "width": 95, "height": 180}
+  ]
+}
+```
+
+Coordinates start at the top-left and use the canvas unit (`mm`, `in`, or `px`). A template can contain 1–24 non-overlapping rectangular cells within the canvas. Template and cell IDs must be unique within their respective scope and use letters, digits, underscores or hyphens. Output dimensions scale the layout proportionally; spacing and background come from the template. Physical templates retain their print size when DPI changes. Pixel templates retain their pixel dimensions.
+
+Saved workspaces contain a snapshot of each selected template, so changes to or removal of a JSON file do not alter an existing composition. When the source file changes, reload and use **Update layout from file** to apply the new version. Existing saved diptych workspaces remain supported. Applying a layout to all compositions uses the same assignment rules and asks before returning any excess photos to the library.
 
 Click a placed photo (or its **Crop, position & resize** button) to adjust it independently. **Fill frame** supports zooming and cropping; **Fit whole photo** keeps the full photo and allows reducing its size. Drag to position, use arrow keys for finer movements, rotate clockwise, or reset the framing. **Cancel** discards the draft; **Apply adjustments** uses the result in preview and export. Photos keep their original orientation unless explicitly rotated.
 

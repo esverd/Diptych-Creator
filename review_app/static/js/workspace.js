@@ -2,7 +2,7 @@ const Workspace = (() => {
     function read(raw, available, fallback) {
         if (!raw) return null;
         const data = JSON.parse(raw);
-        if (data?.version !== 1 || !Array.isArray(data.images) || !Array.isArray(data.diptychs) || data.images.length > 2000 || !data.diptychs.length || data.diptychs.length > 2000) throw new Error('Unsupported workspace');
+        if (![1,2].includes(data?.version) || !Array.isArray(data.images) || !Array.isArray(data.diptychs) || data.images.length > 2000 || !data.diptychs.length || data.diptychs.length > 2000) throw new Error('Unsupported workspace');
         const names = new Set();
         const images = data.images.map(image => {
             const path = image?.path;
@@ -40,8 +40,17 @@ const Workspace = (() => {
             if (!['landscape','portrait'].includes(config.orientation) || !['fill','fit'].includes(config.fit_mode) || ![72,150,300,600].includes(config.dpi) || !/^#[0-9a-f]{6}$/i.test(config.border_color)) throw new Error('Invalid layout');
             config.gap_inches ??= config.gap / config.dpi;
             config.outer_border_inches ??= config.outer_border / config.dpi;
-            if (Measurements.validate(config.width,config.height,config.gap_inches,config.outer_border_inches,config.dpi)) throw new Error('Invalid dimensions');
+            const template = pair.template ? Layouts.validate(pair.template) : null;
+            if (Measurements.validate(config.width,config.height,template ? 0 : config.gap_inches,template ? 0 : config.outer_border_inches,config.dpi)) throw new Error('Invalid dimensions');
+            if (template && config.width * config.height * config.dpi ** 2 > 100000000) throw new Error('Invalid dimensions');
             if (pair.selected !== undefined && typeof pair.selected !== 'boolean') throw new Error('Invalid pair selection');
+            if (template) {
+                if (!pair.assignments || typeof pair.assignments !== 'object' || Array.isArray(pair.assignments) || Object.keys(pair.assignments).some(key => !template.cells.some(cell => cell.id === key))) throw new Error('Invalid layout assignments');
+                const assignments = Object.fromEntries(template.cells.map(cell => [cell.id, photo(Object.hasOwn(pair.assignments, cell.id) ? pair.assignments[cell.id] : null)]));
+                const [width,height] = Measurements.outputSize(config);
+                if (Math.abs(width/height / (template.canvas.width/template.canvas.height) - 1) > 0.001) throw new Error('Invalid layout proportions');
+                return {template,assignments,config,selected:pair.selected !== false};
+            }
             return {image1:photo(pair.image1),image2:photo(pair.image2),config,selected:pair.selected !== false};
         });
         return {images,diptychs,
@@ -51,7 +60,7 @@ const Workspace = (() => {
             libraryQuery: typeof data.libraryQuery === 'string' ? data.libraryQuery.slice(0,200) : ''};
     }
     function serialize(state) {
-        return JSON.stringify({version:1,images:state.images.map(({path})=>({path})),diptychs:state.diptychs,
+        return JSON.stringify({version:2,images:state.images.map(({path})=>({path})),diptychs:state.diptychs,
             activeDiptychIndex:state.activeDiptychIndex,measurementUnit:state.measurementUnit,
             libraryFilter:state.libraryFilter,libraryQuery:state.libraryQuery});
     }

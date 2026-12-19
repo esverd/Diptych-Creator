@@ -18,6 +18,7 @@ import random
 import colorsys
 import math
 import tempfile
+import layout_templates
 
 # Configure Flask to look in the `review_app` folder for templates and static assets.
 app = Flask(__name__, template_folder='review_app/templates', static_folder='review_app/static')
@@ -277,6 +278,8 @@ def resolve_uploaded_image(image_data):
 
 def render_diptych_preview(diptych_data, dpi_cap=150):
     """Build a JPEG preview canvas from the same sizing logic used for output."""
+    if diptych_data.get('template'):
+        return render_template_composition(diptych_data, dpi_cap)
     config = diptych_data.get('config', {})
     image1_data = diptych_data.get('image1')
     image2_data = diptych_data.get('image2')
@@ -324,6 +327,65 @@ def render_diptych_preview(diptych_data, dpi_cap=150):
         if img2 is None:
             raise RuntimeError(f"Error processing image: {os.path.basename(image2['path'])}")
     return diptych_creator.create_diptych_canvas(img1, img2, final_dims, gap_px, outer_border_px, border_color)
+
+
+def render_template_composition(composition, dpi_cap=None):
+    """Render a validated template snapshot for preview or final output."""
+    template = layout_templates.validate_template(composition.get('template'))
+    config = composition.get('config') or {}
+    if not isinstance(config, dict):
+        raise ValueError('Output config must be an object')
+    try:
+        width, height = float(config['width']), float(config['height'])
+        output_dpi = int(config['dpi'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError('Output dimensions and DPI must be numeric') from exc
+    if not all(math.isfinite(v) and v > 0 for v in (width, height)) or not 1 <= output_dpi <= 1200:
+        raise ValueError('Invalid output dimensions or DPI')
+    if config.get('orientation', 'landscape') not in VALID_ORIENTATIONS:
+        raise ValueError('Invalid orientation')
+    if config.get('orientation') == 'portrait':
+        width, height = height, width
+    dpi = min(output_dpi, dpi_cap) if dpi_cap else output_dpi
+    pixel_width, pixel_height = width * dpi, height * dpi
+    if not all(math.isfinite(value) and 2 <= value <= 20000 for value in (pixel_width, pixel_height)) or pixel_width * pixel_height > 100_000_000:
+        raise ValueError('Output dimensions are outside the supported range')
+    # Shared edge rounding preserves integer pixel templates when their physical
+    # dimensions were obtained by dividing pixels by DPI.
+    w, h = round(pixel_width), round(pixel_height)
+    if w * h > 100_000_000:
+        raise ValueError('Output dimensions are outside the supported range')
+    geometry = template['canvas']
+    if not math.isclose(width / height, geometry['width'] / geometry['height'], rel_tol=0.001):
+        raise ValueError('Output proportions must match the selected template')
+    fit = config.get('fit_mode', 'fit')
+    if fit not in VALID_FIT_MODES:
+        raise ValueError('Image fitting must be fill or fit')
+    assignments = composition.get('assignments')
+    if not isinstance(assignments, dict) or set(assignments) - {cell['id'] for cell in template['cells']}:
+        raise ValueError('Invalid template cell assignments')
+    if not any(assignments.values()):
+        raise ValueError('At least one image is required')
+    canvas = Image.new('RGB', (w, h), geometry['background'])
+    for cell in template['cells']:
+        image = resolve_uploaded_image(assignments.get(cell['id']))
+        if not image:
+            continue
+        x1 = round(cell['x'] / geometry['width'] * w)
+        y1 = round(cell['y'] / geometry['height'] * h)
+        x2 = round((cell['x'] + cell['width']) / geometry['width'] * w)
+        y2 = round((cell['y'] + cell['height']) / geometry['height'] * h)
+        cell_w, cell_h = x2 - x1, y2 - y1
+        if cell_w < 1 or cell_h < 1:
+            raise ValueError(f"Cell {cell['id']} is smaller than one output pixel")
+        framed = diptych_creator.process_source_image(
+            image['path'], (cell_w * 2, cell_h), image['rotation'],
+            image['fit_mode'] or fit, image['auto_rotate'], geometry['background'],
+            image['crop_focus'], True, image['zoom'])
+        if framed is None:
+            raise RuntimeError(f"Error processing image: {os.path.basename(image['path'])}")
+        canvas.paste(framed, (x1, y1))
+    return canvas
 
 def pair_image_at(pair, index):
     if isinstance(pair, list) and len(pair) > index and isinstance(pair[index], dict):
@@ -399,6 +461,12 @@ def index():
     """Renders the main web page."""
     ensure_cache_dirs()
     return render_template('index.html')
+
+
+@app.route('/layout_templates')
+def list_layout_templates():
+    templates, errors = layout_templates.load_templates()
+    return jsonify({'templates': templates, 'errors': errors})
 
 @app.route('/upload_images', methods=['POST'])
 def upload_images():
@@ -697,9 +765,16 @@ def generate_diptychs():
     diptych_jobs = data.get('pairs', [])
     if not isinstance(diptych_jobs, list):
         return jsonify({"error": "pairs must be a list"}), 400
+    def has_template_images(job):
+        composition = job.get('composition')
+        assignments = composition.get('assignments') if isinstance(composition, dict) else None
+        return isinstance(assignments, dict) and any(assignments.values())
+
     diptych_jobs = [
         job for job in diptych_jobs
-        if isinstance(job, dict) and (pair_image_at(job.get('pair', []), 0) or pair_image_at(job.get('pair', []), 1))
+        if isinstance(job, dict) and (
+            has_template_images(job)
+            or pair_image_at(job.get('pair', []), 0) or pair_image_at(job.get('pair', []), 1))
     ]
     if not diptych_jobs:
         return jsonify({"error": "At least one image is required for generation"}), 400
@@ -712,7 +787,7 @@ def generate_diptychs():
     else:
         with order_lock:
             order = list(diptych_order)
-    if order:
+    if order and not any(job.get('composition') for job in diptych_jobs):
         order_map = {
             (item.get('image1'), item.get('image2')): idx
             for idx, item in enumerate(order)
@@ -749,6 +824,30 @@ def generate_diptychs():
     def run_generation_task():
         try:
             for idx, job in enumerate(diptych_jobs):
+                final_path = os.path.join(output_dir, f"diptych_{idx + 1}.jpg")
+                if job.get('composition'):
+                    composition = job['composition']
+                    canvas = render_template_composition(composition)
+                    dpi = int(composition['config']['dpi'])
+                    save_options = {'quality': 95, 'dpi': (dpi, dpi)}
+                    if composition['config'].get('preserve_exif'):
+                        for cell in composition['template']['cells']:
+                            image = resolve_uploaded_image(composition['assignments'].get(cell['id']))
+                            if image:
+                                try:
+                                    with Image.open(image['path']) as source:
+                                        exif = source.getexif()
+                                        if diptych_creator.ORIENTATION_TAG in exif:
+                                            exif[diptych_creator.ORIENTATION_TAG] = 1
+                                        save_options['exif'] = exif.tobytes()
+                                except (OSError, ValueError):
+                                    logger.exception('Could not retain metadata for %s', image['path'])
+                                break
+                    canvas.save(final_path, 'jpeg', **save_options)
+                    with progress_lock:
+                        progress_entry['processed'] += 1
+                        progress_entry['final_paths'].append(final_path)
+                    continue
                 pair = job.get('pair', [])
                 config = job.get('config', {})
                 image1 = resolve_uploaded_image(pair_image_at(pair, 0))
@@ -759,7 +858,6 @@ def generate_diptychs():
                     config,
                     both_images=bool(image1 and image2),
                 )
-                final_path = os.path.join(output_dir, f"diptych_{idx + 1}.jpg")
                 created_path = diptych_creator.create_diptych(
                     image1,
                     image2,
@@ -777,16 +875,16 @@ def generate_diptychs():
                 if not created_path or not os.path.exists(created_path):
                     raise RuntimeError(f"Output was not created: {os.path.basename(final_path)}")
                 with progress_lock:
-                    progress_data["processed"] += 1
-                    progress_data["final_paths"].append(created_path)
+                    progress_entry["processed"] += 1
+                    progress_entry["final_paths"].append(created_path)
         except Exception as e:
             # Record the error so the client can be notified
             logger.exception("Generation job %s failed", job_id)
             with progress_lock:
-                progress_data["error"] = str(e)
+                progress_entry["error"] = str(e)
         finally:
             with progress_lock:
-                progress_data["done"] = True
+                progress_entry["done"] = True
     # Schedule the generation on the thread pool
     executor.submit(run_generation_task)
     return jsonify({"status": "started", "total": len(diptych_jobs), "job_id": job_id})

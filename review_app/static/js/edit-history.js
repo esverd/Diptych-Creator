@@ -20,7 +20,7 @@ const EditHistory = (() => {
     }
     function pair(paths, existing, baseConfig) {
         const images = new Map();
-        existing.forEach(pair => [pair.image1, pair.image2].filter(Boolean).forEach(image => images.set(image.path, {
+        existing.forEach(pair => (pair.template && typeof Layouts !== 'undefined' ? Layouts.photos(pair) : [pair.image1, pair.image2]).filter(Boolean).forEach(image => images.set(image.path, {
             ...clone(image), fit_mode: image.fit_mode || pair.config.fit_mode,
             crop_focus: clone(image.crop_focus || pair.config.crop_focus || [0.5, 0.5]), auto_rotate: false
         })));

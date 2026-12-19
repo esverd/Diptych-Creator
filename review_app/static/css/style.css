@@ -624,6 +624,12 @@ input.form-input-custom { border: 1px solid var(--border-color); border-radius: 
 #new-workspace-btn { color: var(--primary-color); text-decoration: underline; text-underline-offset: 2px; }
 .save-error, .missing-photo { color: #a12d22; }
 .drop-zone.slot-missing { background: #fff3e8; }
+.template-grid .drop-zone { margin: 0; }
+#selection-slots { display: flex; flex-wrap: wrap; gap: 8px; }
+.template-photo-control { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+.template-photo-control h3, .template-photo-control p { width: 100%; }
+#layout-diagram { position: relative; width: 100%; max-width: 180px; margin: 8px 0; background: #e2e8e2; border: 1px solid #879b8e; }
+#layout-diagram span { position: absolute; display: grid; place-items: center; background: #ffffff; border: 1px solid #83978a; font-size: 10px; color: #34443a; }
 #new-workspace-dialog { margin: auto; width: min(450px, calc(100vw - 40px)); border: 1px solid var(--border-color); border-radius: 12px; padding: 24px; color: var(--text-primary); }
 #new-workspace-dialog::backdrop { background: #17292280; }
 #new-workspace-dialog h2 { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
