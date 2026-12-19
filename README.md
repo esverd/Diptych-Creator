@@ -106,3 +106,7 @@ Select **SELPHY · Twin photo-booth strips** for a 100 × 148 mm postcard sheet 
 ![Example SELPHY photo-booth sheet with generated sample photos](docs/examples/selphy-photo-booth-sample.jpg)
 
 Export at 300 DPI, print on the SELPHY's postcard-size paper with borderless printing, and cut vertically through the center of the finished 100 × 148 mm print. Borderless print scaling and trimming can vary with the print workflow, so check alignment with a test print before producing a batch.
+
+For four photos per strip, select **SELPHY · Four-photo strips (3:2)**. Each of its eight cells is 42 × 28 mm (landscape 3:2), with the same central cutting gutter and a blank footer on each strip. Upload the same four photos twice for matching copies, or use eight different photos.
+
+![Example four-photo 3:2 SELPHY strips with generated sample photos](docs/examples/selphy-four-photo-3x2-example.jpg)

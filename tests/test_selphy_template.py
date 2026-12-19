@@ -9,6 +9,7 @@ from layout_templates import validate_template
 
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / 'templates/layouts/selphy-photo-booth-strips.json'
+FOUR_FRAME_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / 'templates/layouts/selphy-photo-booth-four-3x2.json'
 
 
 def test_selphy_geometry_fits_two_cuttable_strips():
@@ -72,3 +73,48 @@ def test_selphy_download_is_300_dpi_postcard(tmp_path, monkeypatch):
     with Image.open(result['download_paths'][0]) as image:
         assert image.size == (1181, 1748)
         assert image.info['dpi'] == (300, 300)
+
+
+def test_four_frame_strips_have_eight_3_by_2_cells_and_cut_gutter():
+    template = validate_template(json.loads(FOUR_FRAME_TEMPLATE_PATH.read_text()))
+    assert template['default_fit_mode'] == 'fill'
+    assert template['canvas'] == {'width': 100, 'height': 148, 'unit': 'mm', 'background': '#f8f4ed'}
+    left, right = template['cells'][:4], template['cells'][4:]
+    assert len(left) == len(right) == 4
+    for row, (a, b) in enumerate(zip(left, right)):
+        assert (a['x'], b['x']) == (4, 54)
+        assert (a['y'], b['y']) == (6 + row * 31, 6 + row * 31)
+        assert (a['width'], a['height']) == (b['width'], b['height']) == (42, 28)
+        assert a['width'] * 2 == a['height'] * 3
+    assert left[-1]['y'] + left[-1]['height'] == 127
+
+
+def test_four_frame_template_is_available_to_editor():
+    response = app.app.test_client().get('/layout_templates')
+    assert response.status_code == 200
+    matches = [item for item in response.json['templates'] if item['id'] == 'selphy-photo-booth-four-3x2']
+    assert len(matches) == 1
+    assert len(matches[0]['cells']) == 8
+
+
+def test_four_frame_strip_preview_and_export_draw_all_eight_images(tmp_path, monkeypatch):
+    template = validate_template(json.loads(FOUR_FRAME_TEMPLATE_PATH.read_text()))
+    monkeypatch.setattr(app, 'UPLOAD_DIR', str(tmp_path))
+    colors = [(230, 10, 10), (10, 180, 10), (10, 10, 230), (230, 210, 10)]
+    for index, color in enumerate(colors):
+        Image.new('RGB', (120, 80), color).save(tmp_path / f'{index}.png')
+    assignments = {cell['id']: {'path': f'{index % 4}.png', 'auto_rotate': False}
+                   for index, cell in enumerate(template['cells'])}
+    composition = {'template': template,
+                   'config': {'width': 148/25.4, 'height': 100/25.4, 'orientation': 'portrait', 'dpi': 300, 'fit_mode': 'fill'},
+                   'assignments': assignments}
+    preview = app.render_template_composition(composition, dpi_cap=150)
+    output = app.render_template_composition(composition)
+    assert preview.size == (591, 874)
+    assert output.size == (1181, 1748)
+    for image in (preview, output):
+        for row, expected in enumerate(colors):
+            for x in (25, 75):
+                actual = image.getpixel((round(image.width*x/100), round(image.height*(20 + row*31)/148)))
+                assert actual == expected
+        assert image.getpixel((round(image.width*0.5), round(image.height*0.5))) == (248, 244, 237)
