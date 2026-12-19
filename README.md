@@ -73,7 +73,7 @@ Add custom `.json` files to `templates/layouts/`, then reload the app. The picke
 }
 ```
 
-Coordinates start at the top-left and use the canvas unit (`mm`, `in`, or `px`). A template can contain 1–24 non-overlapping rectangular cells within the canvas. Template and cell IDs must be unique within their respective scope and use letters, digits, underscores or hyphens. Output dimensions scale the layout proportionally; spacing and background come from the template. Physical templates retain their print size when DPI changes. Pixel templates retain their pixel dimensions.
+Coordinates start at the top-left and use the canvas unit (`mm`, `in`, or `px`). A template can contain 1–24 non-overlapping rectangular cells within the canvas. Template and cell IDs must be unique within their respective scope and use letters, digits, underscores or hyphens. An optional `default_fit_mode` sets the starting photo framing to `fill` or `fit`; each photo remains independently adjustable. Output dimensions scale the layout proportionally; spacing and background come from the template. Physical templates retain their print size when DPI changes. Pixel templates retain their pixel dimensions.
 
 Saved workspaces contain a snapshot of each selected template, so changes to or removal of a JSON file do not alter an existing composition. When the source file changes, reload and use **Update layout from file** to apply the new version. Existing saved diptych workspaces remain supported. Applying a layout to all compositions uses the same assignment rules and asks before returning any excess photos to the library.
 
@@ -98,3 +98,11 @@ Uploaded originals in `.cache/uploads` now remain across normal app restarts; tr
 If a cached original is removed, the library marks it missing. Use **Relink photo** to choose a replacement while keeping its rotation, cropping and size. Missing photos block export and Auto Pair until recovered. Keep the original photos separately; browser storage and cached uploads are local working copies.
 
 For an explicit cache reset, launch with `DIPTYCH_CLEAN_CACHE=1`. That removes cached photo files; saved browser workspaces will require relinking. Leave it unset for normal recovery. Docker recovery also requires persisting the `/app/.cache` directory across container replacement.
+
+### Twin photo-booth strips for the SELPHY CP1500
+
+Select **SELPHY · Twin photo-booth strips** for a 100 × 148 mm postcard sheet with two 50 × 148 mm strips. Each strip has three independently editable photo cells, a warm ivory border and a generous blank footer. The empty 8 mm gutter between the photo cells leaves room to cut down the middle at 50 mm. To make two matching strips, upload the same three photos twice and place corresponding copies in the left and right cells.
+
+![Example SELPHY photo-booth sheet with generated sample photos](docs/examples/selphy-photo-booth-sample.jpg)
+
+Export at 300 DPI, print on the SELPHY's postcard-size paper with borderless printing, and cut vertically through the center of the finished 100 × 148 mm print. Borderless print scaling and trimming can vary with the print workflow, so check alignment with a test print before producing a batch.

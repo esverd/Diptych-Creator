@@ -48,9 +48,14 @@ def validate_template(data):
             if x < other['x'] + other['width'] and x + w > other['x'] and y < other['y'] + other['height'] and y + h > other['y']:
                 raise ValueError(f"Cell {cell['id']} overlaps cell {other['id']}")
         result.append({'id': cell['id'], 'x': x, 'y': y, 'width': w, 'height': h})
-    return {'version': 1, 'id': ident, 'name': name.strip(),
-            'canvas': {'width': width, 'height': height, 'unit': canvas['unit'], 'background': background},
-            'cells': result}
+    normalized = {'version': 1, 'id': ident, 'name': name.strip(),
+                  'canvas': {'width': width, 'height': height, 'unit': canvas['unit'], 'background': background},
+                  'cells': result}
+    if 'default_fit_mode' in data:
+        if data['default_fit_mode'] not in ('fill', 'fit'):
+            raise ValueError('Default photo framing must be fill or fit')
+        normalized['default_fit_mode'] = data['default_fit_mode']
+    return normalized
 
 
 def load_templates(directory=None):

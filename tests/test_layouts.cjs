@@ -4,6 +4,8 @@ global.Measurements = require('../review_app/static/js/measurements.js');
 const Workspace = require('../review_app/static/js/workspace.js');
 const template = {version:1,id:'story',name:'Story',canvas:{width:6,height:4,unit:'in',background:'#ffffff'},cells:[
   {id:'large',x:0,y:0,width:3,height:4},{id:'top',x:3,y:0,width:3,height:2},{id:'bottom',x:3,y:2,width:3,height:2}]};
+assert.equal(Layouts.validate({...template,default_fit_mode:'fill'}).default_fit_mode,'fill');
+assert.throws(()=>Layouts.validate({...template,default_fit_mode:'stretch'}),/framing/);
 const config={width:6,height:4,dpi:300,orientation:'landscape',fit_mode:'fill',gap:0,outer_border:0,border_color:'#ffffff',gap_inches:0,outer_border_inches:0};
 const legacy={image1:{path:'a',zoom:2,rotation:90},image2:{path:'b'},config};
 const converted=Layouts.change(legacy,template);

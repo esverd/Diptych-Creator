@@ -49,6 +49,7 @@ const DiptychApp = (() => {
         if (!template) return;
         const [width,height] = templateDimensions(template, pair.config.dpi);
         Object.assign(pair.config, {width:Math.max(width,height), height:Math.min(width,height), orientation:width < height ? 'portrait' : 'landscape', gap:0, outer_border:0, gap_inches:0, outer_border_inches:0, border_color:template.canvas.background});
+        if (template.default_fit_mode) pair.config.fit_mode = template.default_fit_mode;
     }
     function changeTemplate() {
         const index = appState.activeDiptychIndex, pair = appState.diptychs[index];

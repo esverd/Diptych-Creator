@@ -34,6 +34,7 @@ def test_discovery_reports_bad_files_and_keeps_valid(tmp_path, template):
     lambda t: t['canvas'].update(width=float('nan')),
     lambda t: t['canvas'].update(background='red'),
     lambda t: t['canvas'].update(unit='miles'),
+    lambda t: t.update(default_fit_mode='stretch'),
     lambda t: t.update(cells=[]),
 ])
 def test_validation_rejects_bad_geometry(template, change):

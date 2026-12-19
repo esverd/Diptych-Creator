@@ -12,6 +12,7 @@ const Layouts = (() => {
         const id = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
         const num = (n, positive = false) => typeof n === 'number' && Number.isFinite(n) && n <= 100000 && (positive ? n > 0 : n >= 0);
         if (!template || template.version !== 1 || typeof template.id !== 'string' || !id.test(template.id) || typeof template.name !== 'string' || !template.name.trim() || template.name.length > 100) throw Error('Invalid layout template');
+        if (template.default_fit_mode !== undefined && !['fill','fit'].includes(template.default_fit_mode)) throw Error('Invalid default photo framing');
         const c = template.canvas;
         if (!c || !['mm','in','px'].includes(c.unit) || !num(c.width,true) || !num(c.height,true) || !/^#[a-f0-9]{6}$/i.test(c.background)) throw Error('Invalid layout canvas');
         if (!Array.isArray(template.cells) || !template.cells.length || template.cells.length > 24) throw Error('Invalid layout cells');
