@@ -10,7 +10,10 @@ for both WYSIWYG previews and final generation.
 """
 
 from PIL import Image, ExifTags
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 
 # Attempt to find the EXIF orientation tag. Some images store orientation
 # information which needs to be applied so the images appear upright.
@@ -23,7 +26,7 @@ def calculate_pixel_dimensions(width_in, height_in, dpi):
     """Convert physical inches and DPI into pixel dimensions."""
     return (int(width_in * dpi), int(height_in * dpi))
 
-def calculate_diptych_dimensions(config, dpi):
+def calculate_diptych_dimensions(config, dpi, both_images=True):
     """
     Return the final canvas dimensions in pixels, processing dimensions for each
     image, and the border and gap sizes in pixels based on a configuration.
@@ -37,13 +40,47 @@ def calculate_diptych_dimensions(config, dpi):
     final_dims = calculate_pixel_dimensions(width, height, dpi)
     outer_border_px = int(config.get('outer_border', 0))
     gap_px = int(config.get('gap', 0))
+    effective_gap = gap_px if both_images else 0
     inner_w = final_dims[0] - 2 * outer_border_px
     inner_h = final_dims[1] - 2 * outer_border_px
+    if inner_w <= 0 or inner_h <= 0:
+        raise ValueError('Outer border is too large for the selected output size')
     if orientation == 'portrait':
-        processing_dims = (inner_w, inner_h - gap_px)
+        if inner_h - effective_gap <= 0:
+            raise ValueError('Image spacing is too large for the selected output size')
+        processing_dims = (inner_w, inner_h - effective_gap)
     else:
-        processing_dims = (inner_w - gap_px, inner_h)
+        if inner_w - effective_gap <= 0:
+            raise ValueError('Image spacing is too large for the selected output size')
+        processing_dims = (inner_w - effective_gap, inner_h)
     return final_dims, processing_dims, outer_border_px, gap_px
+
+def calculate_processing_dimensions_from_final(final_dims, gap_px, outer_border_px=0, both_images=True):
+    """Return combined processing dimensions from an already-final canvas size."""
+    final_width, final_height = final_dims
+    effective_gap = gap_px if both_images else 0
+    inner_w = final_width - 2 * outer_border_px
+    inner_h = final_height - 2 * outer_border_px
+    if inner_w <= 0 or inner_h <= 0:
+        raise ValueError('Outer border is too large for the selected output size')
+    if final_width >= final_height:
+        if inner_w - effective_gap <= 0:
+            raise ValueError('Image spacing is too large for the selected output size')
+        return (inner_w - effective_gap, inner_h)
+    if inner_h - effective_gap <= 0:
+        raise ValueError('Image spacing is too large for the selected output size')
+    return (inner_w, inner_h - effective_gap)
+
+def _flatten_to_rgb(img, background_color='white'):
+    """Return an RGB image, compositing alpha against the configured background."""
+    if img.mode == 'RGB':
+        return img
+    if img.mode in ('RGBA', 'LA') or ('transparency' in img.info):
+        rgba = img.convert('RGBA')
+        background = Image.new('RGBA', rgba.size, background_color)
+        background.alpha_composite(rgba)
+        return background.convert('RGB')
+    return img.convert('RGB')
 
 def apply_exif_orientation(img):
     """
@@ -111,7 +148,7 @@ def process_source_image(
     background_color: str = 'white',
     crop_focus: tuple | None = None,
     is_landscape_diptych: bool | None = None,
-    scale_factor: float = 1.0,
+    zoom: float = 1.0,
 ) -> Image.Image | None:
     """
     Load an image from disk, apply EXIF orientation and manual rotation, then
@@ -125,28 +162,20 @@ def process_source_image(
         Pixel width and height of the diptych area (both halves combined).
     rotation_override : int, optional
         Degrees to rotate the image before any auto rotation or cropping.
-    fit_mode : {'fill', 'fit', 'custom_size'}, optional
+    fit_mode : {'fill', 'fit'}, optional
         Determines whether the image should be cropped to completely fill
-        the half cell ('fill'), scaled down and padded to preserve its
-        aspect ratio ('fit'), or scaled by a custom factor before cropping
-        ('custom_size').
+        the half cell ('fill') or scaled down and padded to preserve its
+        aspect ratio ('fit').
     auto_rotate : bool, optional
         When True and fit_mode='fill', the image is rotated to match the
         orientation of the target cell if their orientations differ.
     background_color : str, optional
         Used when fit_mode='fit' to pad the image.
     crop_focus : tuple(float, float) or None, optional
-        When fit_mode='fill' or 'custom_size', specifies the relative focal
-        point within the image to keep during cropping.  The tuple values
-        represent the horizontal and vertical position as fractions between
-        0.0 and 1.0 (0.5, 0.5 corresponds to the center).  If None, the
-        center is used.
-    is_landscape_diptych : bool or None, optional
-        Override automatic orientation detection for the diptych layout.
-    scale_factor : float, optional
-        Used with fit_mode='custom_size'. Scales the image before cropping.
-        Values > 1.0 zoom in (show less), < 1.0 zoom out (show more).
-        Default is 1.0 (equivalent to 'fill' mode).
+        When fit_mode='fill', specifies the relative focal point within the
+        image to keep during cropping.  The tuple values represent the
+        horizontal and vertical position as fractions between 0.0 and 1.0
+        (0.5, 0.5 corresponds to the center).  If None, the center is used.
 
     Returns
     -------
@@ -157,7 +186,7 @@ def process_source_image(
         with Image.open(image_path) as img:
             img = apply_exif_orientation(img)
             if rotation_override:
-                # Negate for clockwise rotation (PIL rotates counter-clockwise by default)
+                # UI rotations are expressed as clockwise degrees.
                 img = img.rotate(-rotation_override, expand=True)
             diptych_w, diptych_h = target_diptych_dims
             # Determine orientation, allowing the caller to override the
@@ -169,56 +198,54 @@ def process_source_image(
             # Determine the size of one half of the diptych
             half_w = diptych_w // 2 if is_landscape_diptych else diptych_w
             half_h = diptych_h if is_landscape_diptych else diptych_h // 2
-            # Auto rotate to match cell orientation (skip if user manually rotated)
-            if auto_rotate and half_w != half_h and not rotation_override:
+            if half_w <= 0 or half_h <= 0:
+                raise ValueError('Target image cell must be at least 1 pixel in each dimension')
+            if fit_mode not in {'fill', 'fit'}:
+                raise ValueError(f'Unsupported fit mode: {fit_mode}')
+            # Auto rotate to match cell orientation
+            if auto_rotate and half_w != half_h:
                 cell_landscape = half_w > half_h
                 img_landscape = img.width > img.height
                 if cell_landscape != img_landscape:
                     img = img.rotate(90, expand=True)
             target_aspect = half_w / half_h
-            if fit_mode == 'fill' or fit_mode == 'custom_size':
+            if fit_mode == 'fill':
                 img_aspect = img.width / img.height
-
-                # Get crop focus (default center)
+                # Choose crop focus; default center
                 focus_x, focus_y = 0.5, 0.5
                 if crop_focus:
                     fx, fy = crop_focus
                     focus_x = min(max(float(fx), 0.0), 1.0)
                     focus_y = min(max(float(fy), 0.0), 1.0)
-
-                # For custom_size mode, scale image first
-                if fit_mode == 'custom_size' and scale_factor != 1.0:
-                    new_width = int(img.width * scale_factor)
-                    new_height = int(img.height * scale_factor)
-                    img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
-                    img_aspect = img.width / img.height
-
-                # Crop to target aspect ratio using focal point
-                if img_aspect > target_aspect:
-                    # Image wider than target; crop horizontally
-                    new_width = int(target_aspect * img.height)
-                    max_offset = img.width - new_width
-                    offset = int(max_offset * focus_x)
-                    img = img.crop((offset, 0, offset + new_width, img.height))
-                else:
-                    # Image taller than target; crop vertically
-                    new_height = int(img.width / target_aspect)
-                    max_offset = img.height - new_height
-                    offset = int(max_offset * focus_y)
-                    img = img.crop((0, offset, img.width, offset + new_height))
-
-                # Resize to final dimensions
-                return img.resize((half_w, half_h), Image.Resampling.LANCZOS)
+                zoom = max(1.0, float(zoom))
+                new_width = max(1, int(min(img.width, target_aspect * img.height) / zoom))
+                new_height = max(1, int(min(img.height, img.width / target_aspect) / zoom))
+                x = int((img.width - new_width) * focus_x)
+                y = int((img.height - new_height) * focus_y)
+                img = img.crop((x, y, x + new_width, y + new_height))
+                return _flatten_to_rgb(
+                    img.resize((half_w, half_h), Image.Resampling.LANCZOS),
+                    background_color,
+                )
             else:
                 # Fit mode: scale to fit within the cell and pad with background color
-                img.thumbnail((half_w, half_h), Image.Resampling.LANCZOS)
+                if auto_rotate and zoom == 1.0:
+                    img.thumbnail((half_w, half_h), Image.Resampling.LANCZOS)
+                else:
+                    scale = min(half_w / img.width, half_h / img.height) * min(1.0, zoom)
+                    img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.Resampling.LANCZOS)
                 background = Image.new('RGB', (half_w, half_h), background_color)
-                paste_x = (half_w - img.width) // 2
-                paste_y = (half_h - img.height) // 2
-                background.paste(img, (paste_x, paste_y))
+                focus_x, focus_y = crop_focus or (0.5, 0.5)
+                paste_x = round((half_w - img.width) * focus_x)
+                paste_y = round((half_h - img.height) * focus_y)
+                if img.mode in ('RGBA', 'LA') or ('transparency' in img.info):
+                    rgba = img.convert('RGBA')
+                    background.paste(rgba.convert('RGB'), (paste_x, paste_y), rgba.getchannel('A'))
+                else:
+                    background.paste(img.convert('RGB'), (paste_x, paste_y))
                 return background
-    except Exception as e:
-        print(f"Error processing {image_path}: {e}")
+    except Exception:
+        logger.exception("Error processing %s", image_path)
         return None
 
 def create_diptych_canvas(img1, img2, final_dims, gap_px, outer_border_px=0, border_color='white'):
@@ -263,8 +290,8 @@ def create_diptych_canvas(img1, img2, final_dims, gap_px, outer_border_px=0, bor
     return canvas
 
 def create_diptych(
-    image_data1: dict,
-    image_data2: dict,
+    image_data1: dict | None,
+    image_data2: dict | None,
     output_path: str,
     final_dims: tuple[int, int],
     gap_px: int,
@@ -275,14 +302,14 @@ def create_diptych(
     crop_focus1: tuple | None = None,
     crop_focus2: tuple | None = None,
     preserve_exif: bool = False,
-) -> None:
+) -> str:
     """
-    Process two source images and save the resulting diptych with the correct
+    Process one or two source images and save the resulting diptych with the correct
     DPI and optional outer border.
 
     Parameters
     ----------
-    image_data1, image_data2 : dict
+    image_data1, image_data2 : dict or None
         Each dictionary should contain at least a 'path' key and may contain
         'rotation' indicating clockwise rotation in degrees.
     output_path : str
@@ -305,62 +332,55 @@ def create_diptych(
         When True, embed the EXIF metadata from the first image in the
         generated diptych. Orientation is normalised to 1.
     """
-    # Determine processing dimensions for each half based on final canvas size
+    if not image_data1 and not image_data2:
+        raise ValueError('At least one image is required to create a diptych')
+
+    # Determine processing dimensions for each half based on final canvas size.
     is_landscape = final_dims[0] >= final_dims[1]
-    _, processing_dims, _, _ = calculate_diptych_dimensions(
-        {
-            'width': final_dims[0] / dpi,
-            'height': final_dims[1] / dpi,
-            'gap': gap_px,
-            'outer_border': outer_border_px,
-            'orientation': 'landscape' if is_landscape else 'portrait',
-        },
-        dpi,
-    )
-    # Image 1 - use per-image fit_mode/scale_factor if available
-    fit_mode1 = image_data1.get('fit_mode', fit_mode)  # Fallback to global
-    scale_factor1 = image_data1.get('scale_factor', 1.0)
-
-    img1 = process_source_image(
-        image_data1['path'],
-        processing_dims,
-        image_data1.get('rotation', 0),
-        fit_mode1,  # Per-image
-        True,
-        border_color,
-        crop_focus1,
-        is_landscape,
-        scale_factor1,  # Per-image
+    processing_dims = calculate_processing_dimensions_from_final(
+        final_dims,
+        gap_px,
+        outer_border_px,
+        both_images=bool(image_data1 and image_data2),
     )
 
-    # Image 2 - use per-image fit_mode/scale_factor if available
-    fit_mode2 = image_data2.get('fit_mode', fit_mode)  # Fallback to global
-    scale_factor2 = image_data2.get('scale_factor', 1.0)
+    img1 = img2 = None
+    if image_data1:
+        img1 = process_source_image(
+            image_data1['path'],
+            processing_dims,
+            image_data1.get('rotation', 0),
+            image_data1.get('fit_mode') or fit_mode,
+            image_data1.get('auto_rotate', True),
+            border_color,
+            crop_focus1,
+            is_landscape,
+            image_data1.get('zoom', 1.0),
+        )
+        if img1 is None:
+            raise RuntimeError(f"Error processing image: {os.path.basename(image_data1['path'])}")
+    if image_data2:
+        img2 = process_source_image(
+            image_data2['path'],
+            processing_dims,
+            image_data2.get('rotation', 0),
+            image_data2.get('fit_mode') or fit_mode,
+            image_data2.get('auto_rotate', True),
+            border_color,
+            crop_focus2,
+            is_landscape,
+            image_data2.get('zoom', 1.0),
+        )
+        if img2 is None:
+            raise RuntimeError(f"Error processing image: {os.path.basename(image_data2['path'])}")
 
-    img2 = process_source_image(
-        image_data2['path'],
-        processing_dims,
-        image_data2.get('rotation', 0),
-        fit_mode2,  # Per-image
-        True,
-        border_color,
-        crop_focus2,
-        is_landscape,
-        scale_factor2,  # Per-image
-    )
-    if not img1 or not img2:
-        failed_images = []
-        if not img1:
-            failed_images.append(image_data1['path'])
-        if not img2:
-            failed_images.append(image_data2['path'])
-        raise RuntimeError(f"Failed to process image(s): {', '.join(failed_images)}")
     canvas = create_diptych_canvas(img1, img2, final_dims, gap_px, outer_border_px, border_color)
-    # Save with the specified DPI and optional EXIF from the first image
+    # Save with the specified DPI and optional EXIF from the first available image.
     exif_bytes = None
     if preserve_exif:
         try:
-            with Image.open(image_data1['path']) as src:
+            exif_source = image_data1 or image_data2
+            with Image.open(exif_source['path']) as src:
                 exif = src.getexif()
                 if ORIENTATION_TAG and ORIENTATION_TAG in exif:
                     exif[ORIENTATION_TAG] = 1
@@ -371,4 +391,5 @@ def create_diptych(
     if exif_bytes:
         save_kwargs['exif'] = exif_bytes
     canvas.save(output_path, 'jpeg', **save_kwargs)
-    print(f"Successfully created diptych: {os.path.basename(output_path)}")
+    logger.info("Successfully created diptych: %s", os.path.basename(output_path))
+    return output_path
