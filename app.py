@@ -777,16 +777,16 @@ def generate_diptychs():
                 if not created_path or not os.path.exists(created_path):
                     raise RuntimeError(f"Output was not created: {os.path.basename(final_path)}")
                 with progress_lock:
-                    progress_data["processed"] += 1
-                    progress_data["final_paths"].append(created_path)
+                    progress_entry["processed"] += 1
+                    progress_entry["final_paths"].append(created_path)
         except Exception as e:
             # Record the error so the client can be notified
             logger.exception("Generation job %s failed", job_id)
             with progress_lock:
-                progress_data["error"] = str(e)
+                progress_entry["error"] = str(e)
         finally:
             with progress_lock:
-                progress_data["done"] = True
+                progress_entry["done"] = True
     # Schedule the generation on the thread pool
     executor.submit(run_generation_task)
     return jsonify({"status": "started", "total": len(diptych_jobs), "job_id": job_id})

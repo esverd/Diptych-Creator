@@ -56,6 +56,7 @@ const DiptychApp = (() => {
         requestPreviewRefresh(); persistDiptychOrder(); saveSettings(); updateHistoryControls();
     }
 
+    const trayPreviewCache = new Map();
     const isMissing = path => Boolean(path && appState.images.find(image => image.path === path)?.missing);
     function saveWorkspace() {
         if (!workspaceReady) return;
@@ -71,11 +72,16 @@ const DiptychApp = (() => {
         }
     }
     async function restoreWorkspace(key = 'diptychWorkspace') {
-        let raw;
+        let raw = null;
         try {
             document.getElementById('restore-workspace-btn').hidden = !localStorage.getItem('diptychWorkspaceBackup');
             raw = localStorage.getItem(key);
-            if (!raw) return;
+        } catch (error) {
+            workspaceReady = false;
+            return false;
+        }
+        if (!raw) return true;
+        try {
             const data = JSON.parse(raw);
             if (!Array.isArray(data?.images) || data.images.length > 2000) throw new Error('Invalid saved workspace');
             Workspace.read(raw, new Set(data.images.map(image => image?.path)), appState.diptychs[appState.activeDiptychIndex].config);
@@ -207,7 +213,7 @@ const DiptychApp = (() => {
         addNewDiptych();
         loadSavedSettings();
         initializeDragAndDrop();
-        updateMobileMenuIcon();
+        initializeFileDrop();
         initializeFraming();
         workspaceReady = (await restoreWorkspace()) !== false;
         historyReady = true;
@@ -217,7 +223,8 @@ const DiptychApp = (() => {
         canvasSizer.observe(document.getElementById('preview-panel'));
         canvasSizer.observe(document.querySelector('.workspace-heading'));
         canvasSizer.observe(document.getElementById('selection-bar'));
-        new ResizeObserver(keepActivePairVisible).observe(diptychTray);
+        new ResizeObserver(() => { keepActivePairVisible(); updateTrayNavButtons(); }).observe(diptychTray);
+        diptychTray.addEventListener('scroll', updateTrayNavButtons, { passive: true });
     }
 
     // --- EVENT LISTENERS ---
@@ -279,6 +286,12 @@ const DiptychApp = (() => {
         borderSizeSlider.addEventListener('input', handleConfigChange);
         outerBorderSizeSlider.addEventListener('input', handleConfigChange);
         borderColorInput.addEventListener('input', handleConfigChange);
+        document.querySelectorAll('.mat-swatch').forEach(swatch => swatch.addEventListener('click', () => {
+            const color = swatch.dataset.color;
+            if (!color) return;
+            borderColorInput.value = color;
+            handleConfigChange({ target: borderColorInput, type: 'change' });
+        }));
 
         document.addEventListener('click', (e) => {
             if (e.target.closest('.btn-frame')) openFraming(e.target.closest('.btn-frame').dataset.slot);
@@ -286,8 +299,8 @@ const DiptychApp = (() => {
             if (e.target.closest('.btn-remove')) handleRemove(e);
         });
         diptychTray.addEventListener('click', handleTrayClick);
-        document.getElementById('scroll-left-btn').addEventListener('click', () => scrollTray(-200));
-        document.getElementById('scroll-right-btn').addEventListener('click', () => scrollTray(200));
+        document.getElementById('scroll-left-btn').addEventListener('click', () => scrollTray(-220));
+        document.getElementById('scroll-right-btn').addEventListener('click', () => scrollTray(220));
         if (tabImagesBtn && tabSettingsBtn) {
             tabImagesBtn.addEventListener('click', () => toggleMobileTab('images'));
             tabSettingsBtn.addEventListener('click', () => toggleMobileTab('settings'));
@@ -297,12 +310,67 @@ const DiptychApp = (() => {
         }
     }
 
+    // --- EXTERNAL OS FILE DRAG & DROP ---
+    function isExternalFileDrag(event) {
+        const types = event.dataTransfer?.types;
+        return Boolean(types && Array.from(types).includes('Files'));
+    }
+
+    function initializeFileDrop() {
+        const welcomeDropzone = document.getElementById('welcome-dropzone');
+        const overlay = document.getElementById('file-drop-overlay');
+        let dragDepth = 0;
+
+        if (welcomeDropzone) {
+            welcomeDropzone.addEventListener('click', event => {
+                if (!event.target.closest('button')) fileUploader.click();
+            });
+        }
+
+        window.addEventListener('dragenter', event => {
+            if (!isExternalFileDrag(event)) return;
+            event.preventDefault();
+            dragDepth++;
+            if (!welcomeScreen.classList.contains('hidden')) {
+                welcomeDropzone?.classList.add('file-drag-over');
+            } else {
+                overlay?.classList.remove('hidden');
+            }
+        });
+
+        window.addEventListener('dragover', event => {
+            if (!isExternalFileDrag(event)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+        });
+
+        window.addEventListener('dragleave', event => {
+            if (!isExternalFileDrag(event)) return;
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) {
+                welcomeDropzone?.classList.remove('file-drag-over');
+                overlay?.classList.add('hidden');
+            }
+        });
+
+        window.addEventListener('drop', event => {
+            if (!isExternalFileDrag(event)) return;
+            event.preventDefault();
+            dragDepth = 0;
+            welcomeDropzone?.classList.remove('file-drag-over');
+            overlay?.classList.add('hidden');
+            if (event.dataTransfer?.files?.length) {
+                uploadFiles(event.dataTransfer.files);
+            }
+        });
+    }
+
     // --- UI & STATE ---
     function showAppContainer() {
         if (!welcomeScreen.classList.contains('hidden')) {
             welcomeScreen.classList.add('hidden');
             appContainer.classList.remove('hidden');
-            if (window.innerWidth >= 768) {
+            if (window.innerWidth >= 900) {
                 leftPanel.classList.remove('hidden');
                 rightPanel.classList.remove('hidden');
             }
@@ -327,15 +395,13 @@ const DiptychApp = (() => {
         if (window.innerWidth < 900 || !panel.clientHeight) return;
         const style = getComputedStyle(panel);
         let height = panel.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        for (const element of [panel.querySelector('.workspace-heading'), panel.querySelector('p.mt-4'), document.getElementById('selection-bar')]) {
-            if (element.hidden) continue;
+        for (const element of [panel.querySelector('.workspace-heading'), panel.querySelector('.placement-hint-row'), document.getElementById('selection-bar')]) {
+            if (!element || element.hidden) continue;
             const childStyle = getComputedStyle(element);
             height -= element.getBoundingClientRect().height + (parseFloat(childStyle.marginTop) || 0) + (parseFloat(childStyle.marginBottom) || 0);
         }
         mainCanvas.style.setProperty('--available-canvas-height', `${Math.max(60, height)}px`);
     }
-
-    function updateMobileMenuIcon() {} // Retained for existing initialization calls.
 
     function toggleMobileTab(which) {
         appContainer.dataset.view = which;
@@ -389,7 +455,16 @@ const DiptychApp = (() => {
 
     async function handleFileUpload(event) {
         const files = event.target.files;
-        if (!files.length) return;
+        if (!files?.length) return;
+        try {
+            await uploadFiles(files);
+        } finally {
+            event.target.value = null;
+        }
+    }
+
+    async function uploadFiles(files) {
+        if (!files || !files.length) return;
         hideStatus();
         showLoading('Uploading images...');
         const formData = new FormData();
@@ -427,7 +502,6 @@ const DiptychApp = (() => {
             showStatus(`Upload failed: ${error.message}`, 'error');
         } finally {
             hideLoading();
-            event.target.value = null;
         }
     }
 
@@ -678,6 +752,7 @@ const DiptychApp = (() => {
             renderActiveDiptychUI();
             updateActiveTrayPreview();
             requestPreviewRefresh();
+            persistDiptychOrder();
             recordEdit(before, 'Remove photo');
         }
     }
@@ -711,6 +786,15 @@ const DiptychApp = (() => {
 
     function scrollTray(amount) {
         diptychTray.scrollBy({ left: amount, behavior: 'smooth' });
+    }
+
+    function updateTrayNavButtons() {
+        const leftBtn = document.getElementById('scroll-left-btn');
+        const rightBtn = document.getElementById('scroll-right-btn');
+        if (!leftBtn || !rightBtn) return;
+        const maxScroll = Math.max(0, diptychTray.scrollWidth - diptychTray.clientWidth);
+        leftBtn.disabled = diptychTray.scrollLeft <= 2;
+        rightBtn.disabled = maxScroll <= 2 || diptychTray.scrollLeft >= maxScroll - 2;
     }
 
     // --- RENDERING ---
@@ -767,7 +851,13 @@ const DiptychApp = (() => {
             imgEl.onerror = () => { thumbContainer.classList.remove('thumbnail-loading'); thumbContainer.classList.add('thumbnail-error'); imgEl.alt = `Preview unavailable: ${baseName}`; };
             const filenameDiv = document.createElement('div');
             filenameDiv.className = 'filename';
-            filenameDiv.textContent = imgData.path;
+            imgData.path.split(/([_-])/).forEach((part, idx, arr) => {
+                if (!part) return;
+                filenameDiv.append(document.createTextNode(part));
+                if ((part === '_' || part === '-') && idx < arr.length - 1) {
+                    filenameDiv.append(document.createElement('wbr'));
+                }
+            });
             thumbContainer.append(imgEl, filenameDiv);
             const card = document.createElement('div'); card.className = 'library-card'; card.append(thumbContainer);
             if (imgData.missing) {
@@ -852,7 +942,7 @@ const DiptychApp = (() => {
             zone.classList.toggle('slot-missing', missing);
             zone.classList.toggle('slot-filled', filled);
             zone.setAttribute('aria-label', filled && !appState.selectedImagePath ? `Adjust photo ${zone.dataset.slot} in preview` : `${filled ? 'Replace' : 'Place selected image in'} slot ${zone.dataset.slot}`);
-            zone.querySelector('span > span').textContent = missing ? 'Missing photo - relink in the library' : filled ? (appState.selectedImagePath ? 'Click to replace this photo' : 'Click to crop, position or resize') : 'Select an image, then place it here';
+            zone.querySelector('span > span').textContent = missing ? 'Missing photo - relink in the library' : filled ? (appState.selectedImagePath ? 'Click to replace photo' : 'Adjust framing') : 'Select an image, then place it here';
         });
         updateCanvasAspectRatio(config);
         const preset = Array.from(outputSizeSelect.options).find(option => {
@@ -876,12 +966,20 @@ const DiptychApp = (() => {
         borderSizeValue.textContent = unit;
         outerBorderSizeValue.textContent = unit;
         borderColorInput.value = config.border_color;
+        const hexReadout = document.getElementById('border-color-hex');
+        if (hexReadout) hexReadout.textContent = (config.border_color || '#ffffff').toUpperCase();
+        const activeHex = (config.border_color || '#ffffff').toLowerCase();
+        document.querySelectorAll('.mat-swatch').forEach(swatch => {
+            const matches = (swatch.dataset.color || '').toLowerCase() === activeHex;
+            swatch.classList.toggle('is-active', matches);
+            swatch.setAttribute('aria-pressed', String(matches));
+        });
         // Sync preview background with current border color
         previewImage.style.backgroundColor = config.border_color;
         mainCanvas.style.backgroundColor = config.border_color;
         orientationBtn.innerHTML = config.orientation === 'landscape'
-            ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2" ry="2"></rect></svg>`
-            : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2" ry="2"></rect></svg>`;
+            ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2" ry="2"></rect></svg>`
+            : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2" ry="2"></rect></svg>`;
         orientationBtn.setAttribute('aria-label', `Toggle to ${config.orientation === 'landscape' ? 'portrait' : 'landscape'}`);
         const isSquare = config.width === config.height;
         orientationBtn.disabled = isSquare;
@@ -892,33 +990,54 @@ const DiptychApp = (() => {
         document.getElementById('image-2-controls').classList.toggle('hidden', !activeDiptych.image2);
         [1, 2].forEach(slot => {
             const image = activeDiptych[`image${slot}`];
-            if (!image) return;
-            document.getElementById(`image-${slot}-name`).textContent = image.path;
+            const thumb = document.getElementById(`image-${slot}-thumb`);
+            if (!image) {
+                if (thumb) thumb.removeAttribute('src');
+                return;
+            }
+            const nameEl = document.getElementById(`image-${slot}-name`);
+            nameEl.textContent = image.path;
+            nameEl.title = image.path;
             document.getElementById(`image-${slot}-summary`).textContent = `${(image.fit_mode || config.fit_mode) === 'fill' ? 'Fill' : 'Fit'} · ${Math.round((image.zoom || 1) * 100)}% · ${image.rotation || 0}°`;
+            if (thumb) {
+                if (isMissing(image.path)) thumb.removeAttribute('src');
+                else thumb.src = `/thumbnail/${encodeURIComponent(image.path)}`;
+            }
         });
     }
 
     function renderDiptychTray() {
         diptychTray.innerHTML = '';
+        const activeKeys = new Set();
         appState.diptychs.forEach((diptych, index) => {
             const item = document.createElement('div');
             item.className = 'diptych-tray-item';
             item.dataset.index = index;
+
+            const well = document.createElement('div');
+            well.className = 'tray-preview-well';
+
             const preview = document.createElement('button');
             preview.type = 'button';
             preview.setAttribute('aria-label', `Edit pair ${index + 1}`);
             preview.setAttribute('aria-pressed', String(index === appState.activeDiptychIndex));
             preview.className = 'diptych-tray-preview';
             if (index === appState.activeDiptychIndex) preview.classList.add('active');
-            const number = document.createElement('span');
-            number.className = 'diptych-tray-number';
-            number.textContent = index + 1;
+            well.appendChild(preview);
+
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.setAttribute('aria-label', `Delete pair ${index + 1}`);
             delBtn.disabled = appState.diptychs.length === 1;
             delBtn.className = 'delete-diptych-btn';
-            delBtn.innerHTML = `<svg fill="currentColor" height="12" viewBox="0 0 256 256" width="12"><path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.51a12,12,0,0,1,17,17L145,128Z"></path></svg>`;
+            delBtn.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
+            const footer = document.createElement('div');
+            footer.className = 'tray-card-footer';
+            const number = document.createElement('span');
+            number.className = 'diptych-tray-number';
+            number.textContent = index + 1;
+
             const selection = document.createElement('label');
             selection.className = 'pair-selection';
             const checkbox = document.createElement('input');
@@ -931,16 +1050,21 @@ const DiptychApp = (() => {
                 updateDownloadSelection();
                 recordEdit(before, 'Change download selection');
             });
-            selection.append(checkbox, document.createTextNode(' Export'));
-            item.append(preview, number, delBtn, selection);
+            selection.append(checkbox, document.createTextNode('Export'));
+            footer.append(number, selection);
+
+            item.append(well, delBtn, footer);
             diptychTray.appendChild(item);
-            updateTrayPreview(preview, diptych);
+            const cacheKey = updateTrayPreview(preview, diptych);
+            if (cacheKey) activeKeys.add(cacheKey);
         });
+        pruneTrayPreviewCache(activeKeys);
+
         const addButton = document.createElement('button');
         addButton.type = 'button';
         addButton.setAttribute('aria-label', 'Add pair');
         addButton.className = 'add-diptych-btn';
-        addButton.innerHTML = `Add pair <svg fill="currentColor" height="24" viewBox="0 0 256 256" width="24"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"></path></svg>`;
+        addButton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Add pair</span>`;
         diptychTray.appendChild(addButton);
 
         // Enable drag-and-drop reordering of diptychs
@@ -970,7 +1094,10 @@ const DiptychApp = (() => {
             });
         }
         updateDownloadSelection();
-        requestAnimationFrame(keepActivePairVisible);
+        requestAnimationFrame(() => {
+            keepActivePairVisible();
+            updateTrayNavButtons();
+        });
     }
 
     function updateDownloadSelection() {
@@ -980,7 +1107,7 @@ const DiptychApp = (() => {
     }
 
     function keepActivePairVisible() {
-        const active = diptychTray.querySelector('.diptych-tray-preview.active');
+        const active = diptychTray.querySelector('.diptych-tray-item:has(.diptych-tray-preview.active)') || diptychTray.querySelector('.diptych-tray-preview.active');
         if (!active || !diptychTray.clientWidth) return;
         const frame = diptychTray.getBoundingClientRect(), card = active.getBoundingClientRect();
         if (card.left < frame.left + 12) diptychTray.scrollLeft -= frame.left + 12 - card.left;
@@ -1090,6 +1217,14 @@ const DiptychApp = (() => {
                 hideLowResPreview();
                 URL.revokeObjectURL(imageUrl);
             };
+            previewImage.onerror = () => {
+                URL.revokeObjectURL(imageUrl);
+                if (requestSeq !== appState.previewRequestSeq) return;
+                previewImage.classList.add('hidden');
+                mainCanvas.classList.remove('preview-loading');
+                hideLowResPreview();
+                showStatus('Preview could not be rendered. Change a layout setting to retry.', 'error');
+            };
             previewImage.src = imageUrl;
         } catch (error) {
             if (requestSeq !== appState.previewRequestSeq) return;
@@ -1101,49 +1236,55 @@ const DiptychApp = (() => {
         }
     }
 
-    async function updateTrayPreview(element, diptych) {
-        if (element && diptych) {
-            element.classList.toggle('portrait', diptych.config.orientation === 'portrait');
-            element.classList.toggle('landscape', diptych.config.orientation !== 'portrait');
-            element.textContent = [diptych.image1,diptych.image2].some(image => isMissing(image?.path)) ? 'Missing photo' : !diptych.image1 && !diptych.image2 ? 'Empty' : '';
-        }
-        if (!element || !diptych || (![diptych.image1,diptych.image2].some(image => image && !isMissing(image.path)))) {
-            revokeTrayPreviewUrl(element);
-            if(element) element.style.backgroundImage = 'none';
-            return;
-        }
-        element.classList.toggle('portrait', diptych.config.orientation === 'portrait');
-        element.classList.toggle('landscape', diptych.config.orientation !== 'portrait');
-        try {
-            // Include crop_focus in payload
-            const diptychPayload = serializeDiptych(diptych);
-            const response = await fetch('/get_wysiwyg_preview', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ diptych: diptychPayload })
-            });
-            if (response.ok) {
-                const imageBlob = await response.blob();
-                revokeTrayPreviewUrl(element);
-                const objectUrl = URL.createObjectURL(imageBlob);
-                element.dataset.objectUrl = objectUrl;
-                element.style.backgroundImage = `url(${objectUrl})`;
-            } else {
-                revokeTrayPreviewUrl(element);
-                element.style.backgroundImage = 'none';
+    function pruneTrayPreviewCache(activeKeys) {
+        for (const [key, url] of trayPreviewCache.entries()) {
+            if (!activeKeys.has(key)) {
+                URL.revokeObjectURL(url);
+                trayPreviewCache.delete(key);
             }
-        } catch (error) {
-            console.error("Tray preview failed:", error);
-            revokeTrayPreviewUrl(element);
-            element.style.backgroundImage = 'none';
         }
     }
 
-    function revokeTrayPreviewUrl(element) {
-        if (element?.dataset?.objectUrl) {
-            URL.revokeObjectURL(element.dataset.objectUrl);
-            delete element.dataset.objectUrl;
+    function updateTrayPreview(element, diptych) {
+        if (element && diptych) {
+            element.classList.toggle('portrait', diptych.config.orientation === 'portrait');
+            element.classList.toggle('landscape', diptych.config.orientation !== 'portrait');
+            element.textContent = [diptych.image1,diptych.image2].some(image => isMissing(image?.path)) ? 'Missing' : !diptych.image1 && !diptych.image2 ? 'Empty' : '';
         }
+        if (!element || !diptych || (![diptych.image1,diptych.image2].some(image => image && !isMissing(image.path)))) {
+            if (element) element.style.backgroundImage = 'none';
+            return null;
+        }
+        const diptychPayload = serializeDiptych(diptych);
+        const cacheKey = JSON.stringify(diptychPayload);
+        element.dataset.previewKey = cacheKey;
+        const cachedUrl = trayPreviewCache.get(cacheKey);
+        if (cachedUrl) {
+            element.style.backgroundImage = `url(${cachedUrl})`;
+            return cacheKey;
+        }
+        fetch('/get_wysiwyg_preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ diptych: diptychPayload })
+        }).then(async response => {
+            if (!response.ok) throw new Error('Tray preview failed');
+            const imageBlob = await response.blob();
+            let objectUrl = trayPreviewCache.get(cacheKey);
+            if (!objectUrl) {
+                objectUrl = URL.createObjectURL(imageBlob);
+                trayPreviewCache.set(cacheKey, objectUrl);
+            }
+            if (element.isConnected && element.dataset.previewKey === cacheKey) {
+                element.style.backgroundImage = `url(${objectUrl})`;
+            }
+        }).catch(error => {
+            console.error("Tray preview failed:", error);
+            if (element.isConnected && element.dataset.previewKey === cacheKey) {
+                element.style.backgroundImage = 'none';
+            }
+        });
+        return cacheKey;
     }
 
     // --- INDEPENDENT PHOTO FRAMING ---
@@ -1222,6 +1363,18 @@ const DiptychApp = (() => {
             if (Math.abs(range) > 0.5) frame.draft.crop_focus[axis] = clamp(frame.draft.crop_focus[axis] + direction[1] * (range > 0 ? 1 : -1) * (event.shiftKey ? 0.1 : 0.01));
             updateFraming();
         });
+        canvas.addEventListener('wheel', event => {
+            const frame = appState.framing;
+            if (!frame?.ready) return;
+            event.preventDefault();
+            const isFit = frame.draft.fit_mode === 'fit';
+            const min = isFit ? 0.1 : 1;
+            const max = isFit ? 1 : 4;
+            const step = isFit ? 0.04 : 0.1;
+            const delta = event.deltaY < 0 ? step : -step;
+            frame.draft.zoom = Math.min(max, Math.max(min, Number((frame.draft.zoom + delta).toFixed(2))));
+            updateFraming();
+        }, { passive: false });
     }
 
     function clamp(value) { return Math.min(1, Math.max(0, value)); }
@@ -1292,8 +1445,13 @@ const DiptychApp = (() => {
             document.getElementById(`framing-${axis}-value`).textContent = `${Math.round(draft.crop_focus[index] * 100)}%`;
         });
         document.getElementById('framing-apply').disabled = !frame.ready;
-        if (!frame.ready) return;
-        document.getElementById('framing-help').textContent = 'Drag the photo to reposition it. Arrow keys move it precisely.';
+        zoom.disabled = !frame.ready;
+        if (!frame.ready) {
+            document.getElementById('framing-x').disabled = true;
+            document.getElementById('framing-y').disabled = true;
+            return;
+        }
+        document.getElementById('framing-help').textContent = 'Drag to reposition · Scroll to zoom · Arrow keys nudge precisely';
         if (!frame.rotated) {
             const rotated = document.createElement('canvas');
             const swap = draft.rotation % 180 !== 0;
@@ -1314,12 +1472,15 @@ const DiptychApp = (() => {
         document.getElementById('framing-x').disabled = !xEnabled;
         document.getElementById('framing-y').disabled = !yEnabled;
         canvas.classList.toggle('can-pan', xEnabled || yEnabled);
-        // Frame guides do not appear in the exported image.
-        context.strokeStyle = '#ffffff66';
-        context.lineWidth = 1;
-        for (const fraction of [1 / 3, 2 / 3]) {
-            context.beginPath(); context.moveTo(canvas.width * fraction, 0); context.lineTo(canvas.width * fraction, canvas.height); context.stroke();
-            context.beginPath(); context.moveTo(0, canvas.height * fraction); context.lineTo(canvas.width, canvas.height * fraction); context.stroke();
+        // Dual-stroke rule-of-thirds guides stay legible on both light and dark regions.
+        // Guides never appear in the exported image.
+        for (const [strokeStyle, lineWidth] of [['rgba(0, 0, 0, 0.28)', 2], ['rgba(255, 255, 255, 0.65)', 1]]) {
+            context.strokeStyle = strokeStyle;
+            context.lineWidth = lineWidth;
+            for (const fraction of [1 / 3, 2 / 3]) {
+                context.beginPath(); context.moveTo(canvas.width * fraction, 0); context.lineTo(canvas.width * fraction, canvas.height); context.stroke();
+                context.beginPath(); context.moveTo(0, canvas.height * fraction); context.lineTo(canvas.width, canvas.height * fraction); context.stroke();
+            }
         }
     }
 
@@ -1365,6 +1526,7 @@ const DiptychApp = (() => {
                 }
             });
             zone.addEventListener('drop', (e) => {
+                if (!isDragging) return;
                 e.preventDefault();
                 zone.classList.remove('drag-over');
                 zone.classList.remove('drag-active');
@@ -1418,53 +1580,61 @@ const DiptychApp = (() => {
             const startResult = await startResponse.json();
             const jobId = startResult.job_id;
             const progressInterval = setInterval(async () => {
-                const progressResponse = await fetch(`/get_generation_progress?job_id=${encodeURIComponent(jobId)}`);
-                const progress = await progressResponse.json();
-                // Check for server-side errors
-                if (progress.error) {
-                    clearInterval(progressInterval);
-                    hideLoading();
-                    showStatus(`Generation failed: ${progress.error}`, 'error');
-                    appState.isGenerating = false;
-                    return;
-                }
-                const percent = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
-                const current = Math.min(progress.processed + 1, progress.total);
-                updateLoadingProgress(percent, `Generating diptych ${current} of ${progress.total}...`);
-                if (progress.processed >= progress.total) {
-                    clearInterval(progressInterval);
-                    updateLoadingProgress(100, 'Finalizing download...');
-                    const finalResponse = await fetch(`/finalize_download?job_id=${encodeURIComponent(jobId)}`);
-                    const finalResult = await finalResponse.json();
-                    hideLoading();
-                    if (finalResult.error) {
-                        showStatus(`Download failed: ${finalResult.error}`, 'error');
-                    } else if (finalResult.download_id) {
-                        window.location.href = `/download_file?id=${encodeURIComponent(finalResult.download_id)}`;
-                    } else if (finalResult.download_path) {
-                        window.location.href = `/download_file?path=${encodeURIComponent(finalResult.download_path)}`;
-                    } else if (finalResult.download_ids) {
-                        finalResult.download_ids.forEach((id, index) => {
-                            setTimeout(() => {
-                                const a = document.createElement('a');
-                                a.href = `/download_file?id=${encodeURIComponent(id)}`;
-                                document.body.appendChild(a);
-                                a.click();
-                                document.body.removeChild(a);
-                            }, 300 * index);
-                        });
-                    } else if (finalResult.download_paths) {
-                        finalResult.download_paths.forEach((path, index) => {
-                            setTimeout(() => {
-                                const a = document.createElement('a');
-                                a.href = `/download_file?path=${encodeURIComponent(path)}`;
-                                a.download = path.split(/[\\/]/).pop();
-                                document.body.appendChild(a);
-                                a.click();
-                                document.body.removeChild(a);
-                            }, 300 * index);
-                        });
+                try {
+                    const progressResponse = await fetch(`/get_generation_progress?job_id=${encodeURIComponent(jobId)}`);
+                    if (!progressResponse.ok) throw new Error('Failed to check generation progress.');
+                    const progress = await progressResponse.json();
+                    // Check for server-side errors
+                    if (progress.error) {
+                        clearInterval(progressInterval);
+                        hideLoading();
+                        showStatus(`Generation failed: ${progress.error}`, 'error');
+                        appState.isGenerating = false;
+                        return;
                     }
+                    const percent = progress.total > 0 ? (progress.processed / progress.total) * 100 : 0;
+                    const current = Math.min(progress.processed + 1, progress.total);
+                    updateLoadingProgress(percent, `Generating diptych ${current} of ${progress.total}...`);
+                    if (progress.processed >= progress.total) {
+                        clearInterval(progressInterval);
+                        updateLoadingProgress(100, 'Finalizing download...');
+                        const finalResponse = await fetch(`/finalize_download?job_id=${encodeURIComponent(jobId)}`);
+                        const finalResult = await finalResponse.json();
+                        hideLoading();
+                        if (finalResult.error) {
+                            showStatus(`Download failed: ${finalResult.error}`, 'error');
+                        } else if (finalResult.download_id) {
+                            window.location.href = `/download_file?id=${encodeURIComponent(finalResult.download_id)}`;
+                        } else if (finalResult.download_path) {
+                            window.location.href = `/download_file?path=${encodeURIComponent(finalResult.download_path)}`;
+                        } else if (finalResult.download_ids) {
+                            finalResult.download_ids.forEach((id, index) => {
+                                setTimeout(() => {
+                                    const a = document.createElement('a');
+                                    a.href = `/download_file?id=${encodeURIComponent(id)}`;
+                                    document.body.appendChild(a);
+                                    a.click();
+                                    document.body.removeChild(a);
+                                }, 300 * index);
+                            });
+                        } else if (finalResult.download_paths) {
+                            finalResult.download_paths.forEach((path, index) => {
+                                setTimeout(() => {
+                                    const a = document.createElement('a');
+                                    a.href = `/download_file?path=${encodeURIComponent(path)}`;
+                                    a.download = path.split(/[\\/]/).pop();
+                                    document.body.appendChild(a);
+                                    a.click();
+                                    document.body.removeChild(a);
+                                }, 300 * index);
+                            });
+                        }
+                        appState.isGenerating = false;
+                    }
+                } catch (pollError) {
+                    clearInterval(progressInterval);
+                    hideLoading();
+                    showStatus(`Export interrupted: ${pollError.message}`, 'error');
                     appState.isGenerating = false;
                 }
             }, 1000);

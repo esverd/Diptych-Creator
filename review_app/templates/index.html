@@ -1,244 +1,549 @@
 <!-- review_app/templates/index.html -->
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Diptych Master</title>
-    <link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,">
+    <title>Diptych Master — Print-Ready Photo Diptych Studio</title>
+    <meta name="description" content="Arrange, frame, and export print-ready photographic diptychs locally with exact physical dimensions, archival borders, and independent photo framing.">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23181715'/%3E%3Crect x='5.5' y='7.5' width='9' height='17' rx='1.5' fill='%23FAF9F6'/%3E%3Crect x='17.5' y='7.5' width='9' height='17' rx='1.5' fill='%23B83828'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=Noto+Sans:wght@400;500;700;900&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-    <!-- Use a relative path to load the compiled CSS when served from the filesystem.
-         We avoid Flask's `url_for` helper here because this file may be opened directly
-         from disk during development, in which case Jinja templating won't run. -->
-    <link rel="stylesheet" href="../static/css/style.css?v=20261005e">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+    <!-- Relative asset paths support both Flask serving and direct local inspection. -->
+    <link rel="stylesheet" href="../static/css/style.css?v=20261223b">
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 </head>
-<body class="bg-white text-[var(--text-primary)]" style="font-family: Manrope, 'Noto Sans', sans-serif;">
+<body>
     <input type="file" id="relink-uploader" hidden accept="image/png, image/jpeg, image/webp, image/tiff">
     <input type="file" id="file-uploader" class="hidden" multiple accept="image/png, image/jpeg, image/webp, image/tiff">
 
-        <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite">
-            <span id="status-message"></span>
-            <button id="status-close" class="status-close" type="button" aria-label="Dismiss message">&times;</button>
-        </div>
+    <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite">
+        <span class="status-indicator" aria-hidden="true"></span>
+        <span id="status-message"></span>
+        <button id="status-close" class="status-close" type="button" aria-label="Dismiss message">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+    </div>
 
-    <div id="welcome-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white">
-        <div class="text-center">
-            <div class="inline-block text-[var(--primary-color)] mb-4">
-                <svg width="64" height="64" fill="none" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_welcome)"><path clip-rule="evenodd" d="M47.2426 24L24 47.2426L0.757355 24L24 0.757355L47.2426 24ZM12.2426 21H35.7574L24 9.24264L12.2426 21Z" fill="currentColor" fill-rule="evenodd"></path></g><defs><clipPath id="clip0_welcome"><rect fill="white" height="48" width="48"></rect></clipPath></defs></svg>
+    <!-- Welcome Atelier Screen -->
+    <div id="welcome-screen" class="welcome-screen">
+        <div class="welcome-shell">
+            <div class="welcome-brand">
+                <div class="brand-mark brand-mark-lg" aria-hidden="true">
+                    <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect x="2.5" y="4.5" width="31" height="27" rx="4" stroke="currentColor" stroke-width="1.75"/>
+                        <rect x="6.5" y="8.5" width="10" height="19" rx="1.5" fill="currentColor"/>
+                        <rect x="19.5" y="8.5" width="10" height="19" rx="1.5" fill="var(--accent)"/>
+                    </svg>
+                </div>
+                <span class="welcome-kicker">Archival Print Studio</span>
             </div>
-            <h1 class="text-4xl font-bold tracking-tighter">Diptych Master</h1>
-            <p class="text-slate-600 mt-2">Two images. One thoughtful composition.</p>
-            <p class="welcome-help">Upload your photos, arrange a pair, then export a print-ready layout.</p><div class="mt-8 flex gap-4 justify-center">
-                <button id="select-images-btn" class="btn btn-primary w-40">Select Images</button>
-            </div><button id="restore-workspace-btn" class="btn btn-secondary mt-4" hidden>Restore previous workspace</button><p class="welcome-formats">JPEG, PNG, WebP &amp; TIFF · Your images stay on this machine</p>
+
+            <h1 class="welcome-title">Diptych Master</h1>
+            <p class="welcome-subtitle">Two photographs. One deliberate composition.</p>
+            <p class="welcome-help">Pair, crop, and mat your photographs to exact print dimensions—exported at archival resolution without leaving your machine.</p>
+
+            <div id="welcome-dropzone" class="welcome-dropzone" role="region" aria-label="Drop photographs to begin">
+                <div class="diptych-schematic" aria-hidden="true">
+                    <div class="schematic-frame">
+                        <span class="schematic-index">I</span>
+                    </div>
+                    <div class="schematic-gutter"></div>
+                    <div class="schematic-frame">
+                        <span class="schematic-index">II</span>
+                    </div>
+                </div>
+                <p class="dropzone-prompt">Drop photographs here to open the studio</p>
+                <div class="welcome-actions">
+                    <button id="select-images-btn" type="button" class="btn btn-primary btn-lg">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <span>Select Images</span>
+                    </button>
+                    <button id="restore-workspace-btn" type="button" class="btn btn-secondary btn-lg" hidden>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                        <span>Restore previous workspace</span>
+                    </button>
+                </div>
+            </div>
+
+            <p class="welcome-formats">JPEG · PNG · WebP · TIFF &nbsp;&mdash;&nbsp; Private &amp; processed locally on this device</p>
         </div>
     </div>
 
-    <div id="app-container" class="relative flex size-full min-h-screen flex-col overflow-hidden hidden">
-        <header class="flex items-center justify-between whitespace-nowrap border-b border-solid border-[var(--accent-color)] px-4 py-3 sm:px-6">
-            <div class="flex items-center gap-3">
-                <div class="size-7 text-[var(--primary-color)]"><svg fill="none" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_header)"><path clip-rule="evenodd" d="M47.2426 24L24 47.2426L0.757355 24L24 0.757355L47.2426 24ZM12.2426 21H35.7574L24 9.24264L12.2426 21Z" fill="currentColor" fill-rule="evenodd"></path></g><defs><clipPath id="clip0_header"><rect fill="white" height="48" width="48"></rect></clipPath></defs></svg></div>
-                <h1 class="text-lg font-bold tracking-tight">Diptych Master</h1>
+    <!-- Main Studio Workspace -->
+    <div id="app-container" class="app-shell hidden">
+        <!-- Global OS File Drop Overlay -->
+        <div id="file-drop-overlay" class="file-drop-overlay hidden" aria-hidden="true">
+            <div class="file-drop-card">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <p>Drop photographs to add to library</p>
+                <span>JPEG, PNG, WebP or TIFF</span>
             </div>
-            <div class="flex items-center gap-2">
-                <button id="undo-btn" aria-keyshortcuts="Control+Z Meta+Z" class="btn btn-secondary" disabled>Undo</button>
-                <button id="redo-btn" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" class="btn btn-secondary" disabled>Redo</button>
-                <!-- Auto pairing options: select grouping method and then auto-pair -->
-                <select id="grouping-method" aria-label="Auto pair grouping method" class="form-select mr-2" style="padding: 0.5rem 0.75rem; border-radius: 0.375rem; border: 1px solid var(--border-color); background-color: white; color: var(--text-primary);">
-                    <option value="chronological">Chronological</option>
-                    <option value="orientation">By Orientation</option>
-                    <option value="aspect_ratio">By Aspect Ratio</option>
-                    <option value="dominant_color">By Dominant Colour</option>
-                    <option value="random">Random</option>
-                </select>
-                <button id="auto-pair-btn" aria-label="Automatically pair images" class="btn btn-secondary"><span class="truncate">Auto Pair</span></button>
-                <button id="download-selected-btn" class="btn btn-secondary" disabled>Download Selected (0)</button>
-                <button id="download-btn" aria-label="Download all diptychs" class="btn btn-primary"><span class="truncate">Download All</span></button>
+        </div>
 
+        <header class="studio-header">
+            <div class="header-brand">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect x="2.5" y="4.5" width="31" height="27" rx="4" stroke="currentColor" stroke-width="2"/>
+                        <rect x="6.5" y="8.5" width="10" height="19" rx="1.5" fill="currentColor"/>
+                        <rect x="19.5" y="8.5" width="10" height="19" rx="1.5" fill="var(--accent)"/>
+                    </svg>
+                </div>
+                <span class="brand-wordmark">Diptych Master</span>
+            </div>
+
+            <div class="header-toolbar">
+                <div class="toolbar-group" role="group" aria-label="Edit history">
+                    <button id="undo-btn" type="button" aria-keyshortcuts="Control+Z Meta+Z" class="btn btn-ghost btn-compact" disabled>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+                        <span>Undo</span>
+                    </button>
+                    <button id="redo-btn" type="button" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" class="btn btn-ghost btn-compact" disabled>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+                        <span>Redo</span>
+                    </button>
+                </div>
+
+                <span class="toolbar-divider" aria-hidden="true"></span>
+
+                <div class="pair-control-group" role="group" aria-label="Automatic pairing">
+                    <select id="grouping-method" aria-label="Auto pair grouping method" class="toolbar-select">
+                        <option value="chronological">Chronological</option>
+                        <option value="orientation">By Orientation</option>
+                        <option value="aspect_ratio">By Aspect Ratio</option>
+                        <option value="dominant_color">By Dominant Colour</option>
+                        <option value="random">Random</option>
+                    </select>
+                    <button id="auto-pair-btn" type="button" aria-label="Automatically pair images" class="btn btn-secondary btn-compact pair-join-btn">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+                        <span>Auto Pair</span>
+                    </button>
+                </div>
+
+                <span class="toolbar-divider" aria-hidden="true"></span>
+
+                <div class="toolbar-group" role="group" aria-label="Export">
+                    <button id="download-selected-btn" type="button" class="btn btn-secondary btn-compact" disabled>Download Selected (0)</button>
+                    <button id="download-btn" type="button" aria-label="Download all diptychs" class="btn btn-primary btn-compact">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Download All</span>
+                    </button>
+                </div>
             </div>
         </header>
 
-        <!-- Mobile tab bar shown under the header -->
-        <nav id="mobile-tabs" aria-label="Workspace views"><button id="tab-preview" class="mobile-tab-active" aria-pressed="true">Preview</button>
-            <button id="tab-images" class="flex-1 py-2 text-sm font-medium text-center border-b-2 border-transparent">Images</button>
-            <button id="tab-settings" class="flex-1 py-2 text-sm font-medium text-center border-b-2 border-transparent">Settings</button>
+        <!-- Mobile View Switcher -->
+        <nav id="mobile-tabs" aria-label="Workspace views">
+            <button id="tab-preview" type="button" class="mobile-tab-active" aria-pressed="true">Preview</button>
+            <button id="tab-images" type="button" aria-pressed="false">Library</button>
+            <button id="tab-settings" type="button" aria-pressed="false">Inspector</button>
         </nav>
 
-        <main class="flex flex-1 flex-col md:flex-row overflow-y-auto">
-            <aside id="left-panel" class="w-full md:w-72 border-b md:border-b-0 md:border-r border-[var(--accent-color)] p-4 space-y-4 hidden md:flex flex-col">
+        <main class="studio-workspace">
+            <!-- Left Panel: Photo Library -->
+            <aside id="left-panel" class="panel-library">
                 <div class="library-tools">
-                    <div class="library-title"><h2>Photo library</h2><button id="upload-more-btn" class="btn btn-secondary">Upload More</button></div>
-                    <label class="sr-only" for="library-search">Search photos by filename</label><div class="library-search-row"><input id="library-search" type="search" placeholder="Search filenames" autocomplete="off"><button id="library-clear" type="button" aria-label="Clear photo search" hidden>&times;</button></div>
-                    <div class="library-filters" role="group" aria-label="Photo library filter"><button data-filter="all" aria-pressed="true">All</button><button data-filter="available" aria-pressed="false">Available</button><button data-filter="placed" aria-pressed="false">Placed</button></div>
-                    <div class="workspace-save-row"><span id="workspace-save-status" role="status">Saved on this device</span><button id="new-workspace-btn" type="button">New workspace</button></div>
-                    <button id="previous-workspace-btn" type="button" class="previous-workspace" hidden>Previous workspace</button>
-                    <p id="library-results" class="control-help" role="status"></p>
+                    <div class="library-title">
+                        <h2>Library</h2>
+                        <button id="upload-more-btn" type="button" class="btn btn-secondary btn-xs">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span>Add Photos</span>
+                        </button>
+                    </div>
+                    <label class="sr-only" for="library-search">Search photos by filename</label>
+                    <div class="library-search-row">
+                        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input id="library-search" type="search" placeholder="Filter by filename…" autocomplete="off">
+                        <button id="library-clear" type="button" aria-label="Clear photo search" hidden>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div class="library-filters" role="group" aria-label="Photo library filter">
+                        <button type="button" data-filter="all" aria-pressed="true">All</button>
+                        <button type="button" data-filter="available" aria-pressed="false">Available</button>
+                        <button type="button" data-filter="placed" aria-pressed="false">Placed</button>
+                    </div>
+                    <p id="library-results" class="library-meta-count" role="status"></p>
                 </div>
+
                 <div class="library-content">
-                    <div id="available-images-section"><h2>Available (<span id="unpaired-count">0</span>)</h2><div id="image-pool" class="library-grid"></div></div>
-                    <div id="used-images-section"><h2>Placed (<span id="used-count">0</span>)</h2><div id="used-image-pool" class="library-grid"></div></div>
+                    <div id="available-images-section">
+                        <h3 class="library-section-heading">Available <span class="count-pill" id="unpaired-count">0</span></h3>
+                        <div id="image-pool" class="library-grid"></div>
+                    </div>
+                    <div id="used-images-section">
+                        <h3 class="library-section-heading">Placed <span class="count-pill" id="used-count">0</span></h3>
+                        <div id="used-image-pool" class="library-grid"></div>
+                    </div>
+                </div>
+
+                <div class="library-footer">
+                    <div class="workspace-save-row">
+                        <span class="save-dot" aria-hidden="true"></span>
+                        <span id="workspace-save-status" role="status">Saved on this device</span>
+                    </div>
+                    <div class="workspace-footer-actions">
+                        <button id="previous-workspace-btn" type="button" class="text-action-btn previous-workspace" hidden>Previous</button>
+                        <button id="new-workspace-btn" type="button" class="text-action-btn">New workspace</button>
+                    </div>
                 </div>
             </aside>
 
-            <section id="preview-panel" class="workspace-preview"><div class="workspace-heading"><div><p class="eyebrow">COMPOSITION</p><h2 id="pair-heading">Pair 1</h2></div><div class="composition-actions"><span id="output-summary"></span><button id="swap-photos-btn" class="btn btn-secondary" disabled>Swap photos</button></div></div>
-                <div id="selection-bar" hidden><span id="selection-name"></span><div><button id="place-slot-1" class="btn btn-secondary">Place in slot 1</button><button id="place-slot-2" class="btn btn-secondary">Place in slot 2</button><button id="cancel-selection" class="btn btn-secondary">Cancel</button></div></div>
-                <div id="main-canvas" class="w-full max-w-2xl shadow-2xl border border-[var(--border-color)] overflow-hidden relative">
-                    <img id="preview-image" class="absolute inset-0 w-full h-full object-cover hidden" alt="Diptych Preview">
-                    <div id="lowres-preview" class="absolute inset-0 flex hidden" aria-hidden="true">
-                        <img id="lowres-img1" class="flex-1 object-cover" alt="Low res image 1">
-                        <img id="lowres-img2" class="flex-1 object-cover" alt="Low res image 2">
+            <!-- Center Panel: Archival Composition Stage -->
+            <section id="preview-panel" class="workspace-preview">
+                <div class="workspace-heading">
+                    <div class="heading-title-block">
+                        <p class="eyebrow">Composition</p>
+                        <h2 id="pair-heading">Pair 1</h2>
                     </div>
-                    <div id="canvas-grid" class="absolute inset-0 grid grid-cols-2 h-full">
-                        <button type="button" class="drop-zone" data-slot="1" aria-label="Place selected image in slot 1"><span>1<span>Select an image, then place it here</span></span></button>
-                        <button type="button" class="drop-zone" data-slot="2" aria-label="Place selected image in slot 2"><span>2<span>Select an image, then place it here</span></span></button>
+                    <div class="composition-actions">
+                        <span id="output-summary" class="spec-readout"></span>
+                        <button id="swap-photos-btn" type="button" class="btn btn-secondary btn-xs" disabled>
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                            <span>Swap photos</span>
+                        </button>
                     </div>
                 </div>
-                <p class="mt-4 text-sm text-[var(--text-secondary)]"><span id="placement-hint" aria-live="polite">Select an image, then click a slot. You can also drag images.</span> <button type="button" id="upload-label" class="text-[var(--primary-color)] font-medium hover:underline cursor-pointer">Upload images</button>.</p>
+
+                <div id="selection-bar" class="selection-bar" hidden>
+                    <div class="selection-info">
+                        <span class="selection-dot" aria-hidden="true"></span>
+                        <span id="selection-name"></span>
+                    </div>
+                    <div class="selection-actions">
+                        <button id="place-slot-1" type="button" class="btn btn-secondary btn-xs">Place in slot 1</button>
+                        <button id="place-slot-2" type="button" class="btn btn-secondary btn-xs">Place in slot 2</button>
+                        <button id="cancel-selection" type="button" class="btn btn-ghost btn-xs">Cancel</button>
+                    </div>
+                </div>
+
+                <div id="main-canvas" class="print-canvas">
+                    <img id="preview-image" class="hidden" alt="Diptych Preview">
+                    <div id="lowres-preview" class="hidden" aria-hidden="true">
+                        <img id="lowres-img1" alt="Low res image 1">
+                        <img id="lowres-img2" alt="Low res image 2">
+                    </div>
+                    <div id="canvas-grid">
+                        <button type="button" class="drop-zone" data-slot="1" aria-label="Place selected image in slot 1">
+                            <span class="slot-badge">1<span class="slot-caption">Select an image, then place it here</span></span>
+                        </button>
+                        <button type="button" class="drop-zone" data-slot="2" aria-label="Place selected image in slot 2">
+                            <span class="slot-badge">2<span class="slot-caption">Select an image, then place it here</span></span>
+                        </button>
+                    </div>
+                </div>
+
+                <p class="placement-hint-row">
+                    <span id="placement-hint" aria-live="polite">Select an image, then click a slot. You can also drag images.</span>
+                    <button type="button" id="upload-label" class="inline-link-btn">Upload images</button>
+                </p>
             </section>
 
-            <aside id="right-panel" class="w-full md:w-72 border-t md:border-t-0 md:border-l border-[var(--accent-color)] p-4 space-y-6 hidden md:block">
-                <div>
-                    <h3 class="config-heading">Output &amp; layout</h3>
-                    <div class="unit-control"><label for="measurement-unit">Units for all lengths</label><select id="measurement-unit"><option value="mm">Millimeters</option><option value="in" selected>Inches</option><option value="px">Pixels</option></select></div>
-                    <div class="space-y-3">
-                        <div>
+            <!-- Right Panel: Studio Inspector -->
+            <aside id="right-panel" class="panel-inspector">
+                <!-- Section 1: Output & Canvas -->
+                <section class="inspector-section">
+                    <div class="section-header-row">
+                        <h3 class="config-heading">Output &amp; Canvas</h3>
+                        <div class="unit-control">
+                            <label for="measurement-unit" class="sr-only">Units for all lengths</label>
+                            <select id="measurement-unit" aria-label="Units for all lengths">
+                                <option value="mm">mm</option>
+                                <option value="in" selected>in</option>
+                                <option value="px">px</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="field-stack">
+                        <div class="field-group">
                             <label class="config-label" for="output-size">Size preset</label>
-                            <div class="flex gap-2">
-                                <select class="form-input-custom flex-grow" id="output-size" name="output-size">
+                            <div class="inline-row">
+                                <select class="form-input-custom" id="output-size" name="output-size">
                                     <option value="10x8">10 x 8</option>
                                     <option value="7x5">7 x 5</option>
                                     <option value="6x4">6 x 4</option>
                                     <option value="10x10">10 x 10 (Square)</option>
                                     <option value="custom">Custom...</option>
                                 </select>
-                                <button id="orientation-btn" class="icon-btn shrink-0" aria-label="Toggle orientation"></button>
+                                <button id="orientation-btn" type="button" class="icon-btn" aria-label="Toggle orientation" title="Toggle landscape / portrait"></button>
                             </div>
                         </div>
-                        <div id="custom-dim-container">
-                            <label id="custom-dim-label" class="config-label">Output width × height <span class="length-unit">in</span></label>
-                            <div class="flex gap-2 items-center">
-                                <input type="number" aria-label="Output width" id="custom-width" class="form-input-custom !h-9 text-center" placeholder="Width" min="0.01" step="any">
-                                <span class="text-gray-400">x</span>
-                                <input type="number" aria-label="Output height" id="custom-height" class="form-input-custom !h-9 text-center" placeholder="Height" min="0.01" step="any">
-                            </div><p id="dimension-error" class="field-error hidden" role="status">Enter positive output dimensions.</p>
+
+                        <div id="custom-dim-container" class="field-group">
+                            <label id="custom-dim-label" class="config-label">Dimensions <span class="length-unit">in</span></label>
+                            <div class="dim-input-pair">
+                                <div class="dim-field">
+                                    <span class="dim-prefix" aria-hidden="true">W</span>
+                                    <input type="number" aria-label="Output width" id="custom-width" class="form-input-custom numeric-input" placeholder="Width" min="0.01" step="any">
+                                </div>
+                                <span class="dim-separator" aria-hidden="true">×</span>
+                                <div class="dim-field">
+                                    <span class="dim-prefix" aria-hidden="true">H</span>
+                                    <input type="number" aria-label="Output height" id="custom-height" class="form-input-custom numeric-input" placeholder="Height" min="0.01" step="any">
+                                </div>
+                            </div>
+                            <p id="dimension-error" class="field-error hidden" role="status">Enter positive output dimensions.</p>
                         </div>
-                        <div>
-                            <label class="config-label" for="output-dpi">Export resolution (DPI)</label>
+
+                        <div class="field-group">
+                            <label class="config-label" for="output-dpi">Export resolution</label>
                             <select class="form-input-custom" id="output-dpi" name="output-dpi">
-                                <option value="72">72 DPI (Web/Screen)</option>
-                                <option value="150">150 DPI (High-Res Screen)</option>
-                                <option value="300">300 DPI (Print)</option>
-                                <option value="600">600 DPI (Archival)</option>
-                            </select><p id="resolution-help" class="control-help">DPI changes pixel resolution, keeping the print size.</p>
+                                <option value="72">72 DPI · Web / Screen</option>
+                                <option value="150">150 DPI · High-Res Screen</option>
+                                <option value="300">300 DPI · Fine Print</option>
+                                <option value="600">600 DPI · Archival</option>
+                            </select>
+                            <p id="resolution-help" class="control-help">DPI changes pixel resolution, keeping the print size.</p>
                         </div>
-                        <div>
-                            <label class="config-label" for="image-fitting">Default photo framing</label>
+                    </div>
+                </section>
+
+                <!-- Section 2: Mat & Framing -->
+                <section class="inspector-section">
+                    <h3 class="config-heading">Layout &amp; Mat</h3>
+                    <div class="field-stack">
+                        <div class="field-group">
+                            <label class="config-label" for="image-fitting">Default framing</label>
                             <select class="form-input-custom" id="image-fitting" name="image-fitting">
                                 <option value="fill">Fill frame (crop)</option>
                                 <option value="fit">Fit whole photo</option>
-                            </select><p class="control-help">Individually adjusted photos keep their own framing.</p>
+                            </select>
+                            <p class="control-help">Adjusted photos keep their own framing.</p>
                         </div>
-                        <div>
-                            <div class="flex items-center justify-between">
-                                <label class="config-label" for="border-size">Space between photos</label>
-                                <p id="border-size-value" class="text-xs text-[var(--text-secondary)]">in</p>
-                            </div>
-                            <input class="form-input-custom" id="border-size" min="0" step="any" type="number" value="0.067">
-                        </div>
-                        <details id="advanced-options" class="space-y-3">
-                            <summary class="config-heading cursor-pointer select-none">Border &amp; background</summary>
-                            <div>
-                                <div class="flex items-center justify-between">
-                                    <label class="config-label" for="outer-border-size">Outer border</label>
-                                    <p id="outer-border-size-value" class="text-xs text-[var(--text-secondary)]">in</p>
+
+                        <details id="advanced-options" class="inspector-disclosure" open>
+                            <summary class="disclosure-summary">
+                                <span>Border &amp; background</span>
+                                <svg class="disclosure-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                            </summary>
+                            <div class="disclosure-body">
+                                <div class="spacing-pair">
+                                    <div class="field-group">
+                                        <div class="label-row">
+                                            <label class="config-label" for="border-size">Photo gap</label>
+                                            <span id="border-size-value" class="unit-tag">in</span>
+                                        </div>
+                                        <input class="form-input-custom numeric-input" id="border-size" min="0" step="any" type="number" value="0.067">
+                                    </div>
+                                    <div class="field-group">
+                                        <div class="label-row">
+                                            <label class="config-label" for="outer-border-size">Outer border</label>
+                                            <span id="outer-border-size-value" class="unit-tag">in</span>
+                                        </div>
+                                        <input class="form-input-custom numeric-input" id="outer-border-size" min="0" step="any" type="number" value="0.067">
+                                    </div>
                                 </div>
-                                <input class="form-input-custom" id="outer-border-size" min="0" step="any" type="number" value="0.067">
-                            </div>
-                            <div>
-                                <label class="config-label" for="border-color">Border Color</label>
-                                <input type="color" id="border-color" name="border-color" value="#ffffff" class="form-input-custom" style="width: 3rem; height: 2rem; padding: 0; border-radius: 0.5rem;">
+
+                                <div class="field-group">
+                                    <div class="label-row">
+                                        <label class="config-label" for="border-color">Mat color</label>
+                                        <span id="border-color-hex" class="unit-tag mono-tag">#FFFFFF</span>
+                                    </div>
+                                    <div class="mat-color-controls">
+                                        <div class="mat-swatches" role="group" aria-label="Preset mat colors">
+                                            <button type="button" class="mat-swatch" data-color="#ffffff" title="Museum White (#FFFFFF)" aria-label="Museum White" style="--swatch: #ffffff"></button>
+                                            <button type="button" class="mat-swatch" data-color="#f7f5f0" title="Gallery Warm (#F7F5F0)" aria-label="Gallery Warm" style="--swatch: #f7f5f0"></button>
+                                            <button type="button" class="mat-swatch" data-color="#ebe5d9" title="Archival Ivory (#EBE5D9)" aria-label="Archival Ivory" style="--swatch: #ebe5d9"></button>
+                                            <button type="button" class="mat-swatch" data-color="#d4cfc5" title="Warm Stone (#D4CFC5)" aria-label="Warm Stone" style="--swatch: #d4cfc5"></button>
+                                            <button type="button" class="mat-swatch" data-color="#252422" title="Charcoal (#252422)" aria-label="Charcoal" style="--swatch: #252422"></button>
+                                            <button type="button" class="mat-swatch" data-color="#111110" title="Obsidian (#111110)" aria-label="Obsidian" style="--swatch: #111110"></button>
+                                        </div>
+                                        <label class="custom-color-trigger" title="Custom mat color">
+                                            <input type="color" id="border-color" name="border-color" value="#ffffff">
+                                        </label>
+                                    </div>
+                                </div>
                             </div>
                         </details>
-                        <button type="button" id="apply-to-all-btn" class="btn btn-secondary w-full">Apply layout to all pairs</button>
-                        <p class="control-help">Photo framing stays individual.</p>
-                    </div>
-                </div>
-                <div id="image-1-controls" class="hidden">
-                    <h3 class="config-heading">Photo 1</h3><p id="image-1-name" class="photo-name"></p><button type="button" data-slot="1" class="btn-frame btn btn-secondary w-full" aria-label="Adjust photo 1">Crop, position &amp; resize</button><p id="image-1-summary" class="control-help"></p>
-                    <div class="flex gap-2">
-                        <button data-slot="1" class="btn-rotate btn btn-secondary flex-1 text-xs" aria-label="Rotate Image 1" title="Rotate Image 1">
-                            <svg class="mr-1.5" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
-                            Rotate
-                        </button>
-                        <button data-slot="1" class="btn-remove btn bg-red-100 text-[var(--primary-color)] hover:bg-red-200 flex-1 text-xs" aria-label="Remove Image 1" title="Remove Image 1">
-                            <svg class="mr-1.5" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                            Remove
+
+                        <button type="button" id="apply-to-all-btn" class="btn btn-secondary btn-compact w-full">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            <span>Apply layout to all pairs</span>
                         </button>
                     </div>
-                </div>
-                <div id="image-2-controls" class="hidden">
-                    <h3 class="config-heading">Photo 2</h3><p id="image-2-name" class="photo-name"></p><button type="button" data-slot="2" class="btn-frame btn btn-secondary w-full" aria-label="Adjust photo 2">Crop, position &amp; resize</button><p id="image-2-summary" class="control-help"></p>
-                    <div class="flex gap-2">
-                        <button data-slot="2" class="btn-rotate btn btn-secondary flex-1 text-xs" aria-label="Rotate Image 2" title="Rotate Image 2">
-                            <svg class="mr-1.5" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
-                            Rotate
+                </section>
+
+                <!-- Section 3: Placed Photos -->
+                <div id="image-1-controls" class="inspector-section photo-inspector-card hidden">
+                    <div class="photo-card-head">
+                        <span class="slot-pill">01</span>
+                        <img id="image-1-thumb" class="inspector-thumb" alt="">
+                        <div class="photo-card-meta">
+                            <h3 class="photo-card-title">Photo 1</h3>
+                            <p id="image-1-name" class="photo-name"></p>
+                        </div>
+                    </div>
+                    <p id="image-1-summary" class="framing-spec-pill"></p>
+                    <button type="button" data-slot="1" class="btn-frame btn btn-secondary btn-compact w-full" aria-label="Adjust photo 1">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.13 1 6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13 16 6a2 2 0 0 1 2 2v15"/></svg>
+                        <span>Crop, position &amp; resize</span>
+                    </button>
+                    <div class="photo-card-actions">
+                        <button type="button" data-slot="1" class="btn-rotate btn btn-ghost btn-xs" aria-label="Rotate Image 1" title="Rotate 90° clockwise">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                            <span>Rotate</span>
                         </button>
-                        <button data-slot="2" class="btn-remove btn bg-red-100 text-[var(--primary-color)] hover:bg-red-200 flex-1 text-xs" aria-label="Remove Image 2" title="Remove Image 2">
-                            <svg class="mr-1.5" fill="none" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="14"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                            Remove
+                        <button type="button" data-slot="1" class="btn-remove btn btn-ghost btn-danger-ghost btn-xs" aria-label="Remove Image 1" title="Remove from pair">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            <span>Remove</span>
                         </button>
                     </div>
                 </div>
-                <div class="pt-4 border-t border-[var(--accent-color)]">
-                    <label class="config-label flex flex-row items-center justify-between">
-                        <span>Download as .zip</span>
-                        <input type="checkbox" id="zip-toggle" class="form-checkbox h-5 w-5 rounded text-red-700 focus:ring-red-600" checked>
+
+                <div id="image-2-controls" class="inspector-section photo-inspector-card hidden">
+                    <div class="photo-card-head">
+                        <span class="slot-pill">02</span>
+                        <img id="image-2-thumb" class="inspector-thumb" alt="">
+                        <div class="photo-card-meta">
+                            <h3 class="photo-card-title">Photo 2</h3>
+                            <p id="image-2-name" class="photo-name"></p>
+                        </div>
+                    </div>
+                    <p id="image-2-summary" class="framing-spec-pill"></p>
+                    <button type="button" data-slot="2" class="btn-frame btn btn-secondary btn-compact w-full" aria-label="Adjust photo 2">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.13 1 6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13 16 6a2 2 0 0 1 2 2v15"/></svg>
+                        <span>Crop, position &amp; resize</span>
+                    </button>
+                    <div class="photo-card-actions">
+                        <button type="button" data-slot="2" class="btn-rotate btn btn-ghost btn-xs" aria-label="Rotate Image 2" title="Rotate 90° clockwise">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                            <span>Rotate</span>
+                        </button>
+                        <button type="button" data-slot="2" class="btn-remove btn btn-ghost btn-danger-ghost btn-xs" aria-label="Remove Image 2" title="Remove from pair">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            <span>Remove</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Section 4: Export Package -->
+                <section class="inspector-section inspector-export">
+                    <label class="switch-row" for="zip-toggle">
+                        <span class="switch-label">
+                            <strong>Download as .zip</strong>
+                            <span>Bundle exported pairs in one archive</span>
+                        </span>
+                        <input type="checkbox" id="zip-toggle" class="toggle-switch" checked>
                     </label>
-                </div>
+                </section>
             </aside>
         </main>
 
-        <div id="bottom-bar" class="bg-gray-100 border-t border-[var(--accent-color)] px-4 py-3 overflow-x-auto whitespace-nowrap">
-            <div class="flex items-center space-x-3">
-                <button aria-label="Scroll pairs left" id="scroll-left-btn" class="icon-btn !size-8 shrink-0"><svg fill="currentColor" height="18" viewBox="0 0 256 256" width="18"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"></path></svg></button>
-                <div id="diptych-tray" class="inline-flex items-center space-x-3"></div>
-                <button aria-label="Scroll pairs right" id="scroll-right-btn" class="icon-btn !size-8 shrink-0"><svg fill="currentColor" height="18" viewBox="0 0 256 256" width="18"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg></button>
+        <!-- Bottom Pair Filmstrip -->
+        <div id="bottom-bar" class="filmstrip-bar">
+            <div class="filmstrip-inner">
+                <button aria-label="Scroll pairs left" id="scroll-left-btn" type="button" class="icon-btn filmstrip-nav-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <div id="diptych-tray" class="diptych-tray"></div>
+                <button aria-label="Scroll pairs right" id="scroll-right-btn" type="button" class="icon-btn filmstrip-nav-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
             </div>
         </div>
-
     </div>
-        <div id="loading-overlay" tabindex="-1" aria-label="Operation in progress" class="hidden absolute inset-0 z-50 bg-white/70 backdrop-blur-sm flex items-center justify-center">
-            <div class="text-center w-64">
-                <div class="loader"></div>
-                <p id="progress-text" role="status" aria-live="polite" class="text-lg font-semibold mt-4">Loading...</p>
-                <div class="progress-bar-container">
-                    <!-- Add role and ARIA attributes to the progress bar for accessibility.  Screen readers will
-                         announce the progress percentage via aria-valuenow, which is updated dynamically in JS. -->
-                    <div id="progress-bar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" tabindex="-1" aria-label="Operation in progress" class="loading-overlay hidden">
+        <div class="loading-card">
+            <div class="loader"></div>
+            <p id="progress-text" role="status" aria-live="polite" class="loading-title">Loading…</p>
+            <div class="progress-bar-container">
+                <div id="progress-bar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Darkroom Photo Framing Dialog -->
+    <dialog id="framing-dialog" aria-labelledby="framing-title">
+        <div class="framing-header">
+            <div>
+                <p class="eyebrow">Photo Framing</p>
+                <h2 id="framing-title">Adjust photo</h2>
+                <p id="framing-filename"></p>
+            </div>
+            <button id="framing-close" type="button" class="icon-btn icon-btn-subtle" aria-label="Cancel photo adjustments">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+
+        <div class="framing-body">
+            <div class="framing-workspace">
+                <div id="framing-stage">
+                    <canvas id="framing-canvas" tabindex="0" role="img" aria-label="Photo frame. Drag to reposition, or use arrow keys."></canvas>
+                </div>
+                <p id="framing-help" class="framing-stage-help">Drag to reposition · Scroll to zoom · Arrow keys nudge precisely</p>
+                <p id="framing-error" class="field-error hidden" role="status"></p>
+            </div>
+
+            <div class="framing-options">
+                <div class="field-group">
+                    <label class="config-label" for="framing-mode">Framing mode</label>
+                    <select id="framing-mode" class="form-input-custom">
+                        <option value="fill">Fill frame (crop)</option>
+                        <option value="fit">Fit whole photo</option>
+                    </select>
+                </div>
+
+                <div class="slider-group">
+                    <div class="range-heading">
+                        <label for="framing-zoom">Photo size</label>
+                        <output id="framing-zoom-value"></output>
+                    </div>
+                    <input id="framing-zoom" type="range" min="1" max="4" step="0.01" value="1">
+                    <p class="control-help" id="framing-size-help">100% fills the frame. Zoom in to crop closer.</p>
+                </div>
+
+                <div class="slider-group">
+                    <div class="range-heading">
+                        <label for="framing-x">Horizontal</label>
+                        <output id="framing-x-value"></output>
+                    </div>
+                    <input id="framing-x" type="range" min="0" max="1" step="0.01" value="0.5">
+                </div>
+
+                <div class="slider-group">
+                    <div class="range-heading">
+                        <label for="framing-y">Vertical</label>
+                        <output id="framing-y-value"></output>
+                    </div>
+                    <input id="framing-y" type="range" min="0" max="1" step="0.01" value="0.5">
+                </div>
+
+                <div class="framing-tool-buttons">
+                    <button id="framing-rotate" type="button" class="btn btn-secondary btn-compact w-full">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        <span>Rotate 90° clockwise</span>
+                    </button>
+                    <button id="framing-reset" type="button" class="btn btn-ghost btn-compact w-full">Reset framing</button>
                 </div>
             </div>
         </div>
-    <dialog id="framing-dialog" aria-labelledby="framing-title">
-        <div class="framing-header"><div><p class="eyebrow">PHOTO FRAMING</p><h2 id="framing-title">Adjust photo</h2><p id="framing-filename"></p></div><button id="framing-close" class="icon-btn" aria-label="Cancel photo adjustments">×</button></div>
-        <div class="framing-body"><div class="framing-workspace"><div id="framing-stage"><canvas id="framing-canvas" tabindex="0" role="img" aria-label="Photo frame. Drag to reposition, or use arrow keys."></canvas></div><p id="framing-help" class="control-help">Drag the photo to reposition it. Arrow keys move it precisely.</p><p id="framing-error" class="field-error hidden" role="status"></p></div>
-        <div class="framing-options">
-            <label class="config-label" for="framing-mode">Framing</label><select id="framing-mode" class="form-input-custom"><option value="fill">Fill frame (crop)</option><option value="fit">Fit whole photo</option></select>
-            <div class="range-heading"><label for="framing-zoom">Photo size</label><output id="framing-zoom-value"></output></div><input id="framing-zoom" type="range" min="1" max="4" step="0.01" value="1"><p class="control-help" id="framing-size-help">100% fills the frame. Zoom in to crop closer.</p>
-            <div class="range-heading"><label for="framing-x">Horizontal position</label><output id="framing-x-value"></output></div><input id="framing-x" type="range" min="0" max="1" step="0.01" value="0.5">
-            <div class="range-heading"><label for="framing-y">Vertical position</label><output id="framing-y-value"></output></div><input id="framing-y" type="range" min="0" max="1" step="0.01" value="0.5">
-            <button id="framing-rotate" class="btn btn-secondary">Rotate 90° clockwise</button><button id="framing-reset" class="btn btn-secondary">Reset framing</button>
-        </div></div>
-        <div class="framing-footer"><span>Applies to this photo only.</span><button id="framing-cancel" class="btn btn-secondary">Cancel</button><button id="framing-apply" class="btn btn-primary">Apply adjustments</button></div>
+
+        <div class="framing-footer">
+            <span>Applies to this photo only.</span>
+            <button id="framing-cancel" type="button" class="btn btn-secondary btn-compact">Cancel</button>
+            <button id="framing-apply" type="button" class="btn btn-primary btn-compact">Apply adjustments</button>
+        </div>
     </dialog>
-    <dialog id="new-workspace-dialog"><h2>Start a new workspace?</h2><p>Your current photos and compositions will be kept as the previous workspace. You can restore it from the welcome screen. Cached photo files stay on this machine.</p><div><button id="new-workspace-cancel" class="btn btn-secondary">Keep editing</button><button id="new-workspace-confirm" class="btn btn-primary">Start new workspace</button></div></dialog>
-    <script src="../static/js/workspace.js?v=20261005e"></script>
-    <script src="../static/js/edit-history.js?v=20261005c"></script>
-    <script src="../static/js/measurements.js?v=20261005b"></script>
-    <!-- Use a relative path for the app script when the file is opened locally. -->
-    <script src="../static/js/app.js?v=20261005e"></script>
+
+    <!-- New Workspace Confirmation Dialog -->
+    <dialog id="new-workspace-dialog" aria-labelledby="new-workspace-title">
+        <p class="eyebrow">Workspace</p>
+        <h2 id="new-workspace-title">Start a new workspace?</h2>
+        <p>Your current photos and compositions will be kept as the previous workspace so you can restore them anytime. Cached photo files remain on this machine.</p>
+        <div class="dialog-actions">
+            <button id="new-workspace-cancel" type="button" class="btn btn-secondary btn-compact">Keep editing</button>
+            <button id="new-workspace-confirm" type="button" class="btn btn-primary btn-compact">Start new workspace</button>
+        </div>
+    </dialog>
+
+    <script src="../static/js/workspace.js?v=20261223a"></script>
+    <script src="../static/js/edit-history.js?v=20261223a"></script>
+    <script src="../static/js/measurements.js?v=20261223a"></script>
+    <script src="../static/js/app.js?v=20261223b"></script>
 </body>
 </html>
