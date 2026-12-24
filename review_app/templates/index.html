@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
     <!-- Relative asset paths support both Flask serving and direct local inspection. -->
-    <link rel="stylesheet" href="../static/css/style.css?v=20261223b">
+    <link rel="stylesheet" href="../static/css/style.css?v=20261224a">
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 </head>
 <body>
@@ -213,8 +213,7 @@
                         <span id="selection-name"></span>
                     </div>
                     <div class="selection-actions">
-                        <button id="place-slot-1" type="button" class="btn btn-secondary btn-xs">Place in slot 1</button>
-                        <button id="place-slot-2" type="button" class="btn btn-secondary btn-xs">Place in slot 2</button>
+                        <div id="selection-slots" class="selection-slots"></div>
                         <button id="cancel-selection" type="button" class="btn btn-ghost btn-xs">Cancel</button>
                     </div>
                 </div>
@@ -258,6 +257,15 @@
                     </div>
 
                     <div class="field-stack">
+                        <div class="field-group">
+                            <label class="config-label" for="layout-select">Layout template</label>
+                            <select id="layout-select" class="form-input-custom">
+                                <option value="legacy">Classic diptych</option>
+                            </select>
+                            <div id="layout-diagram" class="layout-diagram" aria-label="Layout cell diagram" role="img" hidden></div>
+                            <p id="layout-help" class="control-help">Classic diptych with adjustable spacing and border.</p>
+                            <button type="button" id="layout-update-btn" class="btn btn-secondary btn-xs w-full layout-update-btn" hidden>Update layout from file</button>
+                        </div>
                         <div class="field-group">
                             <label class="config-label" for="output-size">Size preset</label>
                             <div class="inline-row">
@@ -367,6 +375,7 @@
                 </section>
 
                 <!-- Section 3: Placed Photos -->
+                <div id="template-photo-controls"></div>
                 <div id="image-1-controls" class="inspector-section photo-inspector-card hidden">
                     <div class="photo-card-head">
                         <span class="slot-pill">01</span>
@@ -541,9 +550,10 @@
         </div>
     </dialog>
 
-    <script src="../static/js/workspace.js?v=20261223a"></script>
-    <script src="../static/js/edit-history.js?v=20261223a"></script>
-    <script src="../static/js/measurements.js?v=20261223a"></script>
-    <script src="../static/js/app.js?v=20261223b"></script>
+    <script src="../static/js/layouts.js?v=20261224a"></script>
+    <script src="../static/js/workspace.js?v=20261224a"></script>
+    <script src="../static/js/edit-history.js?v=20261224a"></script>
+    <script src="../static/js/measurements.js?v=20261224a"></script>
+    <script src="../static/js/app.js?v=20261224a"></script>
 </body>
 </html>

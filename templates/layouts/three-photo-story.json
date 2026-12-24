@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "three-photo-story",
+  "name": "Three-photo story",
+  "canvas": {"width": 300, "height": 200, "unit": "mm", "background": "#ffffff"},
+  "cells": [
+    {"id": "large", "x": 10, "y": 10, "width": 175, "height": 180},
+    {"id": "top", "x": 195, "y": 10, "width": 95, "height": 85},
+    {"id": "bottom", "x": 195, "y": 105, "width": 95, "height": 85}
+  ]
+}

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 global.Measurements = require('../review_app/static/js/measurements.js');
+global.Layouts = require('../review_app/static/js/layouts.js');
 const Workspace = require('../review_app/static/js/workspace.js');
 const config = {width:6,height:4,dpi:300,orientation:'landscape',fit_mode:'fill',gap:20,outer_border:20,border_color:'#ffffff',gap_inches:0.1,outer_border_inches:0.2};
 const state = {images:[{path:'a.jpg'},{path:'b.jpg'}],diptychs:[{image1:{path:'a.jpg',zoom:2.5,rotation:90,fit_mode:'fill',crop_focus:[0.2,0.8]},image2:{path:'b.jpg',fit_mode:'fit',zoom:0.7},config}],activeDiptychIndex:0,measurementUnit:'mm',libraryFilter:'placed',libraryQuery:'study',previewRequestSeq:100};

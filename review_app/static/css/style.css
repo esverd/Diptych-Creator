@@ -1391,6 +1391,50 @@ body:has(#welcome-screen:not(.hidden)) .status-banner {
     border-color: var(--warning-border);
 }
 
+/* Multi-Cell JSON Layout Template Support */
+.selection-slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+#canvas-grid.template-grid {
+    display: block;
+}
+
+.template-grid .drop-zone {
+    margin: 0;
+    border-radius: 2px;
+    padding: 4px;
+    overflow: hidden;
+}
+
+.template-grid .drop-zone > span {
+    font-size: 16px;
+    gap: 3px;
+    padding: 4px 6px;
+}
+
+.template-grid .drop-zone > span > span {
+    font-size: 10px;
+    line-height: 1.3;
+    max-width: 130px;
+}
+
+.template-grid .drop-zone.slot-filled {
+    padding-bottom: 8px;
+}
+
+.template-grid .drop-zone.slot-filled > span {
+    padding: 4px 9px;
+    gap: 5px;
+    font-size: 10.5px;
+}
+
+.template-grid .drop-zone.slot-filled > span > span {
+    font-size: 10.5px;
+}
+
 .placement-hint-row {
     margin-top: 12px;
     font-size: 11.5px;
@@ -1625,13 +1669,18 @@ body:has(#welcome-screen:not(.hidden)) .status-banner {
     transition: transform 140ms var(--ease), box-shadow 140ms var(--ease), border-color 140ms var(--ease);
 }
 
-.mat-swatch:hover {
+.mat-swatch:hover:not(:disabled) {
     transform: scale(1.1);
 }
 
 .mat-swatch.is-active {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--bg-chrome), 0 0 0 4px var(--accent);
+}
+
+.mat-swatch:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
 }
 
 .custom-color-trigger {
@@ -1649,6 +1698,11 @@ body:has(#welcome-screen:not(.hidden)) .status-banner {
     box-shadow: var(--shadow-xs);
 }
 
+.custom-color-trigger:has(input:disabled) {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
 .custom-color-trigger input[type="color"] {
     width: 36px;
     height: 36px;
@@ -1656,6 +1710,43 @@ body:has(#welcome-screen:not(.hidden)) .status-banner {
     border: 0;
     cursor: pointer;
     background: transparent;
+}
+
+.form-input-custom:disabled {
+    background-color: var(--bg-subtle);
+    color: var(--ink-muted);
+    cursor: not-allowed;
+    opacity: 0.72;
+}
+
+/* Architectural Layout Template Diagram */
+.layout-diagram {
+    position: relative;
+    width: 100%;
+    max-width: 156px;
+    max-height: 112px;
+    margin: 8px 0 4px;
+    background: var(--bg-stage);
+    border: 1px solid var(--border-default);
+    border-radius: 4px;
+    box-shadow: var(--shadow-xs);
+    overflow: hidden;
+}
+
+.layout-diagram span {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    background: var(--bg-surface);
+    border: 1px solid hsla(40, 12%, 22%, 0.24);
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-secondary);
+}
+
+.layout-update-btn {
+    margin-top: 6px;
 }
 
 /* Per-Photo Inspector Cards */

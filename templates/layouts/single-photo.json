@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "single-photo",
+  "name": "Single photo",
+  "canvas": {"width": 6, "height": 4, "unit": "in", "background": "#ffffff"},
+  "cells": [{"id": "photo", "x": 0.25, "y": 0.25, "width": 5.5, "height": 3.5}]
+}
